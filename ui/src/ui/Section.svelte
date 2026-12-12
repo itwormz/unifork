@@ -1,0 +1,30 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+
+  interface Props {
+    title?: string;
+    children: Snippet;
+  }
+  let { title, children }: Props = $props();
+</script>
+
+<section>
+  {#if title}<h3>{title}</h3>{/if}
+  {@render children()}
+</section>
+
+<style>
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px;
+    border-radius: 8px;
+    background: var(--card);
+  }
+  h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+</style>

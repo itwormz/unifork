@@ -1,0 +1,10 @@
+{
+  "name": "unifork-screenshots",
+  "private": true,
+  "scripts": {
+    "shoot": "npm ci --prefix ../../ui && npm run build --prefix ../../ui && node shoot.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.66.0"
+  }
+}

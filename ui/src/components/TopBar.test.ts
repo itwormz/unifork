@@ -1,0 +1,72 @@
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { expect, test, vi } from "vitest";
+import TopBar from "./TopBar.svelte";
+
+const base = { title: "Карта", online: true, age: 12, pending: 3, onApply: () => {}, ondiscard: () => {} };
+
+test("shows_title_status_and_pending", async () => {
+  const onApply = vi.fn();
+  render(TopBar, { ...base, onApply });
+  expect(screen.getByRole("heading", { name: "Карта" })).toBeTruthy();
+  expect(screen.getByText("Роутер на связи")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Применить · 3" }));
+  expect(onApply).toHaveBeenCalledOnce();
+});
+
+test("apply_is_disabled_without_drafts_and_offline_is_told", () => {
+  render(TopBar, { ...base, online: false, age: null, pending: 0 });
+  expect(screen.getByText("Нет связи")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Применить · 0" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("discard_is_disabled_without_drafts", () => {
+  render(TopBar, { ...base, pending: 0 });
+  expect((screen.getByRole("button", { name: "Отменить" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("discard_asks_then_posts_and_reloads", async () => {
+  const ondiscard = vi.fn();
+  const api = { discard: vi.fn(async () => {}) };
+  render(TopBar, { ...base, ondiscard, api });
+  await fireEvent.click(screen.getByRole("button", { name: "Отменить" }));
+  const dialog = await screen.findByRole("dialog", { name: "Сбросить черновики?" });
+  expect(within(dialog).getByText("Все неприменённые правки будут удалены. Роутер не изменится.")).toBeTruthy();
+  await fireEvent.click(within(dialog).getByRole("button", { name: "Сбросить" }));
+  expect(api.discard).toHaveBeenCalledOnce();
+  expect(ondiscard).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("discard_cancel_keeps_drafts", async () => {
+  const api = { discard: vi.fn() };
+  render(TopBar, { ...base, api });
+  await fireEvent.click(screen.getByRole("button", { name: "Отменить" }));
+  const dialog = await screen.findByRole("dialog", { name: "Сбросить черновики?" });
+  await fireEvent.click(within(dialog).getByRole("button", { name: "Отмена" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(api.discard).not.toHaveBeenCalled();
+});
+
+test("apply_stays_rightmost", () => {
+  const { container } = render(TopBar, base);
+  const buttons = [...container.querySelectorAll("header button")];
+  expect(buttons.at(-1)?.textContent).toContain("Применить");
+});
+
+test("old_bell_gear_and_standalone_logout_are_gone", () => {
+  render(TopBar, base);
+  expect(screen.queryByRole("button", { name: "Настройки" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Журнал" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Выйти" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Меню пользователя" })).toBeNull();
+});
+
+test("menu_button_only_when_asked", async () => {
+  const onmenu = vi.fn();
+  const { unmount } = render(TopBar, { ...base, onmenu });
+  await fireEvent.click(screen.getByRole("button", { name: "Меню" }));
+  expect(onmenu).toHaveBeenCalledOnce();
+  unmount();
+  render(TopBar, base);
+  expect(screen.queryByRole("button", { name: "Меню" })).toBeNull();
+});

@@ -1,0 +1,8 @@
+[
+  {"type": "usw", "name": "Switch", "ip": "192.0.2.2"},
+  {
+    "type": "udm",
+    "name": "Gateway",
+    "last_wan_interfaces": {"WAN": {"alive": true, "ip": "198.51.100.7"}}
+  }
+]

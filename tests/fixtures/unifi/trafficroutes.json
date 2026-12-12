@@ -1,0 +1,79 @@
+[
+  {
+    "_id": "rule-ip-1", "description": "Streaming", "enabled": true, "kill_switch_enabled": true,
+    "matching_target": "IP", "network_id": "vpn-one", "next_hop": "", "regions": [],
+    "target_devices": [
+      {"type": "NETWORK", "network_id": "lan-guests"},
+      {"type": "NETWORK", "network_id": "lan-iot"},
+      {"type": "NETWORK", "network_id": "lan-kids"},
+      {"type": "NETWORK", "network_id": "lan-office"}
+    ],
+    "ip_addresses": [
+      {"ip_or_subnet": "198.51.100.0/24", "ip_version": "v4", "ports": [443], "port_ranges": []},
+      {"ip_or_subnet": "203.0.113.7", "ip_version": "v4", "ports": [443], "port_ranges": []}
+    ],
+    "ip_ranges": [], "domains": [],
+    "x_future": 1
+  },
+  {
+    "_id": "rule-ip-2", "description": "Work", "enabled": true, "kill_switch_enabled": false,
+    "matching_target": "IP", "network_id": "vpn-two", "next_hop": "", "regions": [],
+    "target_devices": [
+      {"type": "NETWORK", "network_id": "lan-guests"},
+      {"type": "NETWORK", "network_id": "lan-iot"},
+      {"type": "NETWORK", "network_id": "lan-kids"},
+      {"type": "NETWORK", "network_id": "lan-office"}
+    ],
+    "ip_addresses": [
+      {"ip_or_subnet": "192.0.2.128/25", "ip_version": "v4", "ports": [], "port_ranges": [{"port_start": 8000, "port_stop": 8010}]}
+    ],
+    "ip_ranges": [], "domains": []
+  },
+  {
+    "_id": "rule-ip-3", "description": "Ranges", "enabled": false, "kill_switch_enabled": false,
+    "matching_target": "IP", "network_id": "wan-b", "next_hop": "",  "regions": [],
+    "target_devices": [
+      {"type": "NETWORK", "network_id": "lan-guests"},
+      {"type": "NETWORK", "network_id": "lan-iot"},
+      {"type": "NETWORK", "network_id": "lan-kids"},
+      {"type": "NETWORK", "network_id": "lan-office"}
+    ],
+    "ip_addresses": [
+      {"ip_or_subnet": "2001:db8::/32", "ip_version": "v6", "ports": [], "port_ranges": []}
+    ],
+    "ip_ranges": [
+      {"ip_start": "198.51.100.100", "ip_stop": "198.51.100.110", "ip_version": "v4"}
+    ],
+    "domains": []
+  },
+  {
+    "_id": "rule-domain", "description": "Domains", "enabled": true, "kill_switch_enabled": true,
+    "matching_target": "DOMAIN", "network_id": "vpn-three", "next_hop": "", "regions": [],
+    "target_devices": [
+      {"type": "NETWORK", "network_id": "lan-guests"},
+      {"type": "NETWORK", "network_id": "lan-iot"},
+      {"type": "NETWORK", "network_id": "lan-kids"},
+      {"type": "NETWORK", "network_id": "lan-office"}
+    ],
+    "ip_addresses": [], "ip_ranges": [],
+    "domains": [
+      {"domain": "example.com", "ports": [], "port_ranges": []},
+      {"domain": "example.net", "ports": [], "port_ranges": []}
+    ]
+  },
+  {
+    "_id": "rule-internet", "description": "Everything from Lab", "enabled": true, "kill_switch_enabled": false,
+    "matching_target": "INTERNET", "network_id": "wan-a", "next_hop": "", "regions": [],
+    "target_devices": [
+      {"type": "NETWORK", "network_id": "lan-lab"},
+      {"type": "CLIENT", "client_mac": "02:00:00:00:00:01"}
+    ],
+    "ip_addresses": [], "ip_ranges": [], "domains": []
+  },
+  {
+    "_id": "rule-region", "description": "By region", "enabled": true, "kill_switch_enabled": false,
+    "matching_target": "REGION", "network_id": "wan-a", "next_hop": "", "regions": ["XX"],
+    "target_devices": [{"type": "ALL_CLIENTS"}],
+    "ip_addresses": [], "ip_ranges": [], "domains": []
+  }
+]

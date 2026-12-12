@@ -1,0 +1,171 @@
+<p align="center">
+  <img src="assets/brand/unifork/logo.svg" width="144" alt="Логотип UniFork">
+</p>
+
+<h1 align="center">UniFork</h1>
+
+<p align="center">
+  <b>Наглядная маршрутизация между VPN для шлюзов UniFi</b>
+</p>
+
+<p align="center">
+
+🇬🇧 [English](README.md) · 🇷🇺 **Русский**
+
+[![Последний выпуск](https://img.shields.io/github/v/release/itwormz/unifork?sort=semver&label=release&color=626bdf&logo=github)](https://github.com/itwormz/unifork/releases)
+[![Тесты](https://github.com/itwormz/unifork/actions/workflows/tests.yml/badge.svg)](https://github.com/itwormz/unifork/actions/workflows/tests.yml)
+[![Лицензия: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
+
+</p>
+
+UniFork показывает на одной карте, какие устройства куда ходят и через какой выход: WAN или один из ваших VPN. Маршруты меняются прямо на карте, а UniFork записывает их в шлюз как правила policy-based routing UniFi. Домены и списки адресов UniFork разрешает сам, поэтому маршрутизация по доменам не зависит от DNS UniFi.
+
+**💜 Поддержать разработку**
+
+[![Спонсировать на GitHub](https://img.shields.io/badge/Sponsor%20on%20GitHub-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/itwormz)
+[![Пожертвовать криптовалютой](https://img.shields.io/badge/Donate%20with%20crypto-5b5bd6)](https://nowpayments.io/donation/itworm)
+
+![Карта маршрутов](docs/screenshots/map-dark.ru.png)
+
+## ✨ Возможности
+
+- 🗺️ **Карта маршрутов.** Группы устройств, направления и выходы WAN и VPN на одном экране. Существующие маршруты UniFi загружаются при первом запуске.
+- 🌐 **Домены и списки без DNS UniFi.** UniFork разрешает домены через выбранные вами DNS-серверы и скачивает списки адресов по HTTPS-ссылке. Адреса обновляются по времени жизни DNS-записей, резкие изменения задерживаются до проверки, любую версию можно вернуть.
+- 🔐 **Выходы через VPN.** Клиенты WireGuard и OpenVPN, переключение между несколькими выходами в заданном порядке, Kill Switch и проверка публичного IP каждого выхода.
+- 📝 **Изменения под контролем.** Правки остаются черновиками до **«Применить»**. План применения показывает каждое изменение в роутере и останавливается, если те же правила уже поменяли в UniFi.
+- 💾 **Резервные копии.** Копии по расписанию и перед применением, обновлением и восстановлением. Экспорт и импорт настроек между установками.
+- 🔄 **Обновления.** Уведомления о новых выпусках. Установка через systemd обновляется сама после проверки подписи выпуска.
+- 🌍 Русский и английский интерфейс, светлая и тёмная темы.
+
+<details>
+<summary>📸 Ещё скриншоты</summary>
+
+![Карта маршрутов в светлой теме](docs/screenshots/map-light.ru.png)
+![Настройки данных](docs/screenshots/settings-data.ru.png)
+
+</details>
+
+## 📋 Требования
+
+- Шлюз UniFi и ключ API из UniFi Network.
+- Linux на x86_64 или ARM64 с Docker Compose 2.30 и новее или с systemd.
+
+## 🚀 Быстрый старт
+
+1. В UniFi Network откройте **Settings → Control Plane → Integrations** и создайте ключ API.
+2. Получите хеш пароля для входа в UniFork. Команда дважды спросит пароль и выведет хеш:
+
+   ```sh
+   docker run --rm -it ghcr.io/itwormz/unifork:latest hash-password
+   ```
+
+3. Создайте `unifork.env` с тремя значениями:
+
+   ```sh
+   UNIFORK_URL=https://192.0.2.1
+   UNIFORK_TOKEN=ваш-ключ-api
+   UNIFORK_ADMIN_PASSWORD_HASH=$argon2id$v=19$m=19456,t=2,p=1$…
+   ```
+
+4. Запустите UniFork с [файлом Docker Compose](#-docker) ниже: `docker compose up -d`.
+5. Выполните `docker compose logs unifork`. Сертификат шлюза самоподписанный, поэтому в журнале будет его отпечаток: `set UNIFORK_CONTROLLER_FINGERPRINT=…`. Добавьте эту строку в `unifork.env` и снова выполните `docker compose up -d`.
+6. Откройте `https://<хост>:4188`, примите самоподписанный сертификат и войдите как `admin` со своим паролем.
+
+## 📦 Установка
+
+### 🐳 Docker
+
+```yaml
+services:
+  unifork:
+    image: ghcr.io/itwormz/unifork:latest
+    env_file:
+      - path: unifork.env
+        format: raw
+    network_mode: host
+    volumes:
+      - unifork-data:/var/lib/unifork
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+volumes:
+  unifork-data:
+```
+
+Обновление: `docker compose pull && docker compose up -d`.
+
+### 🖥️ Proxmox VE
+
+Скоро: LXC-контейнер одной командой через [Proxmox VE Helper-Scripts](https://community-scripts.github.io/ProxmoxVE/).
+
+### 🐧 Linux с systemd
+
+Скачайте `unifork-<версия>-linux-<x86_64|aarch64>.tar.gz` из [Releases](https://github.com/itwormz/unifork/releases), затем получите хеш пароля и впишите его вместе с остальными значениями в `/etc/unifork/unifork.env`:
+
+```sh
+sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin unifork
+sudo install -d -m 0755 /opt/unifork /etc/unifork
+sudo tar -xzf unifork-*-linux-*.tar.gz -C /opt/unifork --no-same-owner
+sudo install -m 0600 /opt/unifork/unifork.env.example /etc/unifork/unifork.env
+sudo install -m 0644 /opt/unifork/unifork.service /etc/systemd/system/
+/opt/unifork/unifork hash-password
+sudoedit /etc/unifork/unifork.env
+sudo systemctl daemon-reload
+sudo systemctl enable --now unifork
+journalctl -u unifork
+```
+
+Чтобы UniFork сам устанавливал обновления, отдайте каталог программы пользователю службы: `sudo chown unifork:unifork /opt/unifork /opt/unifork/unifork`. Иначе UniFork только сообщает о новых выпусках. Подробнее — в [описании обновлений](docs/updates.md).
+
+## ⚙️ Настройки
+
+UniFork читает настройки из переменных окружения: `unifork.env` для Docker, `/etc/unifork/unifork.env` для systemd.
+
+| Переменная | По умолчанию | Назначение |
+| --- | --- | --- |
+| `UNIFORK_URL` | обязательная | Адрес шлюза, только `https://`. |
+| `UNIFORK_TOKEN` | обязательная | Ключ API UniFi. |
+| `UNIFORK_ADMIN_PASSWORD_HASH` | обязательная | Хеш пароля для входа из `unifork hash-password`. Пароль — не короче 12 символов. |
+| `UNIFORK_CONTROLLER_FINGERPRINT` | — | Отпечаток SHA-256 самоподписанного сертификата шлюза. Нужное значение UniFork пишет в журнал. |
+| `UNIFORK_SITE` | `default` | Сайт UniFi. |
+| `UNIFORK_ADMIN_USER` | `admin` | Имя для входа. |
+| `UNIFORK_BIND` | `0.0.0.0:4188` | Адрес и порт. |
+| `UNIFORK_TLS` | `on` | `off` — обычный HTTP для обратного прокси, который сам держит TLS. |
+| `UNIFORK_TLS_CERT`, `UNIFORK_TLS_KEY` | — | Свой сертификат и ключ PEM вместо самоподписанного. |
+| `UNIFORK_CA_FILE` | — | Удостоверяющий центр PEM, подписавший сертификат шлюза, вместо отпечатка. |
+| `UNIFORK_DATA_DIR` | `/var/lib/unifork` | База, резервные копии, ключ сессий и сертификат. |
+
+## 🔒 Безопасность
+
+- Создайте для ключа API отдельную учётную запись UniFi только с нужными UniFork правами.
+- UniFork сам работает по HTTPS, проверяет сертификат шлюза, а ключ сессий и свой сертификат хранит доступными только пользователю службы.
+- Телеметрии нет. Кроме шлюза, UniFork обращается только к DNS, вашим спискам, `ifconfig.co` при проверке IP выхода и GitHub при проверке обновлений, которую можно выключить.
+- Об уязвимостях сообщайте закрыто, как описано в [политике безопасности](SECURITY.md).
+
+## 🧩 Совместимость
+
+См. [отчёт о совместимости с UniFi](docs/compatibility.ru.md).
+
+## 🛠️ Разработка
+
+Соберите интерфейс с Node.js 22 и новее, затем программу актуальным Rust. Cargo встраивает `ui/dist` в бинарник.
+
+```sh
+(cd ui && npm ci && npm run build)
+cargo build --locked
+```
+
+Для работы над интерфейсом задайте обязательные переменные, запустите сервер по HTTP на loopback и запустите Vite, он проксирует `/api` на сервер:
+
+```sh
+UNIFORK_BIND=127.0.0.1:4188 UNIFORK_TLS=off UNIFORK_DATA_DIR=.local/data cargo run -- serve
+(cd ui && npm run dev)
+```
+
+Проверки и правила — в [руководстве для участников](CONTRIBUTING.md). Соблюдайте [кодекс поведения](CODE_OF_CONDUCT.md).
+
+## 📄 Лицензия
+
+[MIT](LICENSE). UniFork — независимый проект, не связанный с Ubiquiti Inc. UniFi — товарный знак Ubiquiti Inc.

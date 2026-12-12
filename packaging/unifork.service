@@ -1,0 +1,41 @@
+[Unit]
+Description=UniFork
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+# Create the unifork system user and group before starting the service.
+# For update notifications only, keep the binary and /opt/unifork owned by root.
+# For self-update, give unifork ownership of both /opt/unifork and the binary.
+User=unifork
+Group=unifork
+ExecStart=/opt/unifork/unifork serve
+EnvironmentFile=/etc/unifork/unifork.env
+StateDirectory=unifork
+StateDirectoryMode=0700
+Restart=always
+RestartSec=3
+
+ProtectSystem=strict
+ReadWritePaths=/opt/unifork
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictNamespaces=true
+RestrictRealtime=true
+SystemCallArchitectures=native
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
