@@ -95,6 +95,21 @@ test("double_click_opens_settings_tab", async () => {
   expect(within(drawer()).getByRole("textbox", { name: "Имя" })).toBeTruthy();
 });
 
+test("changes_opened_from_settings_keep_their_footer", async () => {
+  current.pending = 1;
+  const { container } = await mount();
+  const card = face(container, "group:1");
+  await fireEvent.click(card);
+  await fireEvent.dblClick(card);
+  expect(within(drawer()).getByRole("button", { name: "Сохранить" })).toBeTruthy();
+  // The settings' footer goes away after the changes' footer came: it must not take that one along.
+  await fireEvent.click(screen.getByRole("button", { name: /^Применить · / }));
+  await vi.advanceTimersByTimeAsync(300);
+  const changes = screen.getByRole("complementary", { name: "Очередь применения" });
+  expect(within(changes).getByRole("button", { name: "Применить" })).toBeTruthy();
+  expect(within(changes).queryByRole("button", { name: "Сохранить" })).toBeNull();
+});
+
 test("link_click_opens_destination_with_link_highlighted", async () => {
   Object.assign(current.destinations[0].applied!, { groups: [1, 2], exits: ["vpn1", "vpn2"] });
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {

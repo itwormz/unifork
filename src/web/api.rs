@@ -705,6 +705,7 @@ async fn save_destination<D: RouterDriver, F: Fetcher>(
 ) -> Result<i64, ApiError> {
     let (mut destination, manual) = body.parse()?;
     let now = clock();
+    let sourced = SourceConfig::of(&destination).is_some();
     let id = app
         .edit(move |repo| {
             let current = match id {
@@ -730,6 +731,13 @@ async fn save_destination<D: RouterDriver, F: Fetcher>(
             repo.save_destination_draft(id, destination, addresses)
         })
         .await?;
+    // The plan builds the rule from the stored version; fetching it now, not on the
+    // next scheduler tick, lets the queue opened right after the save use it. Sync
+    // skips drafts, so this writes nothing to the router. A failed fetch is kept in
+    // the refresh status the destination shows, and the tick retries it.
+    if sourced && let Err(error) = app.core().refresh_destination(id, now).await {
+        eprintln!("refresh after save of destination {}: {error}", id.0);
+    }
     Ok(id.0)
 }
 

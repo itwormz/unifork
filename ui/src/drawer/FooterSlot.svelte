@@ -8,9 +8,7 @@
 
   const host = getContext<FooterHost | undefined>(FOOTER);
   $effect.pre(() => {
-    if (!host) return;
-    host(children);
-    return () => host(null);
+    if (host) return host(children);
   });
 </script>
 

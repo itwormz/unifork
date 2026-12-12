@@ -46,7 +46,9 @@ impl fmt::Display for Reason {
         let text = match self {
             Reason::NeedsConfirmation => "нужно подтверждение удаления",
             Reason::ReadOnly => "правило этого типа UniFork пока не правит",
-            Reason::NotResolved => "адреса ещё не получены",
+            Reason::NotResolved => {
+                "адреса не получены — причина во вкладке «Настройки» этого «Куда»"
+            }
             Reason::NoAddresses => "нет адресов",
             Reason::NoDomains => "нет доменов",
             Reason::ExitMissing => "выход недоступен",

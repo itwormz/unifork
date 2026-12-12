@@ -2,11 +2,13 @@
   import { onMount } from "svelte";
   import * as realApi from "../lib/server/api";
   import { trackDirty } from "../lib/shell/guard.svelte";
+  import { matches } from "../lib/forms/tree";
   import { t, type Wording } from "../lib/i18n";
   import { toast } from "../lib/shell/toast.svelte";
   import type { Client, DetectedDevice, RouterCheck, RouterInfo } from "../lib/server/types";
   import Button from "../ui/Button.svelte";
   import Field from "../ui/Field.svelte";
+  import Input from "../ui/Input.svelte";
   import KeyValue from "../ui/KeyValue.svelte";
   import Section from "../ui/Section.svelte";
   import Select from "../ui/Select.svelte";
@@ -35,9 +37,11 @@
   /** The user chose a device: a late answer of the load must not overwrite it. */
   let touched = false;
   const label = (c: Client) => `${c.name ?? c.mac}${c.ip ? ` (${c.ip})` : ""}`;
+  /** Narrows the list; «Automatic» and the chosen device stay, so a search never changes the choice. */
+  let query = $state("");
   const options = $derived([
     { value: "", label: t("router.selfDevice.auto") },
-    ...clients.map((c) => ({ value: c.mac, label: label(c) })),
+    ...clients.filter((c) => c.mac === device || matches(c, query)).map((c) => ({ value: c.mac, label: label(c) })),
   ]);
   /** What auto-detection found; shown only while "Automatic" is chosen. */
   const detectedText = $derived(
@@ -140,6 +144,11 @@
     <KeyValue label={t("router.cap.max")} value={String(info.capabilities.max_addresses)} />
   </Section>
   <Section title={t("router.selfDevice")}>
+    <Field label={t("group.search")}>
+      {#snippet children(id)}
+        <Input {id} type="search" bind:value={query} onkeydown={(e) => e.key === "Enter" && e.preventDefault()} />
+      {/snippet}
+    </Field>
     <Field label={t("router.selfDevice.label")} hint={t("router.selfDevice.hint")} error={deviceError?.() ?? null}>
       {#snippet children(id)}
         <Select
