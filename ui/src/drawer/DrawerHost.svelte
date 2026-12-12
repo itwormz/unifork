@@ -58,7 +58,18 @@
 
   // A form hands its footer (Delete, Cancel, Save; Create; Apply) to the drawer, which draws it below the scrolling body.
   let bar = $state.raw<Snippet | null>(null);
-  setContext<FooterHost>(FOOTER, (next) => (bar = next));
+  /** The registration whose footer is shown; one form's snippet may be the same function as another's. */
+  let shownBar: object | null = null;
+  setContext<FooterHost>(FOOTER, (next) => {
+    const registration = {};
+    shownBar = registration;
+    bar = next;
+    return () => {
+      if (shownBar !== registration) return;
+      shownBar = null;
+      bar = null;
+    };
+  });
 
   /** Grows after each change: the journal reads again. */
   let version = $state(0);
