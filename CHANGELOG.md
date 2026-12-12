@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-12
+
 ### Added
 
 - Search in the UniFork device list in router settings.
@@ -31,3 +33,4 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Built-in HTTPS with a self-signed certificate, and trust in the gateway by its certificate fingerprint.
 
 [0.0.1]: https://github.com/itwormz/unifork/releases/tag/v0.0.1
+[0.0.2]: https://github.com/itwormz/unifork/releases/tag/v0.0.2
