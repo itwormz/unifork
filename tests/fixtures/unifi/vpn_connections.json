@@ -1,0 +1,4 @@
+[
+  {"network_id": "vpn-one", "status": "CONNECTED"},
+  {"network_id": "vpn-two", "status": "DISCONNECTED"}
+]

@@ -1,0 +1,146 @@
+name: Publish multi-arch image
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Stable release version. Omit for a dev image.
+        required: false
+        type: string
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/itwormz/unifork
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      alias: ${{ steps.metadata.outputs.alias }}
+      revision: ${{ steps.metadata.outputs.revision }}
+      created: ${{ steps.metadata.outputs.created }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: metadata
+        name: Resolve image version and commit metadata
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          revision=$(git rev-parse HEAD)
+          if [[ -z "$VERSION" ]]; then
+            test "$GITHUB_REF" = refs/heads/dev
+            VERSION="dev-${revision:0:12}"
+            alias=dev
+          else
+            test "$GITHUB_REF" = "refs/tags/v$VERSION"
+            python3 scripts/release_version.py notes "$VERSION" > /dev/null
+            alias=latest
+          fi
+          {
+            echo "version=$VERSION"
+            echo "alias=$alias"
+            echo "revision=$revision"
+            echo "created=$(git show -s --format=%cI HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Push image digest (${{ matrix.arch }})
+    needs: metadata
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          provenance: false
+          build-args: |
+            OCI_VERSION=${{ needs.metadata.outputs.version }}
+            UNIFORK_BUILD_COMMIT=${{ needs.metadata.outputs.revision }}
+            UNIFORK_BUILD_DATE=${{ needs.metadata.outputs.created }}
+      - name: Record pushed digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: printf '%s\n' "$DIGEST" > image-digest.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-digest-${{ matrix.arch }}
+          path: image-digest.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish and attest image index
+    needs: [metadata, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-digest-*
+          path: digests
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Publish multi-arch tags
+        id: manifest
+        env:
+          VERSION: ${{ needs.metadata.outputs.version }}
+          ALIAS: ${{ needs.metadata.outputs.alias }}
+        run: |
+          sources=()
+          for arch in amd64 arm64; do
+            digest=$(cat "digests/image-digest-$arch/image-digest.txt")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            sources+=("$IMAGE@$digest")
+          done
+          docker buildx imagetools create --metadata-file manifest.json \
+            -t "$IMAGE:$VERSION" -t "$IMAGE:$ALIAS" "${sources[@]}"
+          jq -er '"digest=" + ."containerimage.descriptor".digest' manifest.json >> "$GITHUB_OUTPUT"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.manifest.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false

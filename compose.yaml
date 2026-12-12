@@ -1,0 +1,22 @@
+name: unifork
+services:
+  unifork:
+    image: unifork:test
+    build:
+      context: .
+      args:
+        - UNIFORK_BUILD_COMMIT
+        - UNIFORK_BUILD_DATE
+    command: ["serve"]
+    env_file:
+      - ${UNIFORK_ENV_FILE:-.env.runtime}
+    environment:
+      UNIFORK_DATA_DIR: /state
+    network_mode: host
+    volumes:
+      - ${UNIFORK_STATE_DIR:-./.local/state}:/state
+    read_only: true
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped

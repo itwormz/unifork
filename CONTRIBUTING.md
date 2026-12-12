@@ -1,0 +1,114 @@
+# Contributing
+
+Bug reports, documentation fixes, translations, and focused code changes are
+welcome in English or Russian.
+
+## Report a problem or suggest a change
+
+Use the [issue forms](https://github.com/itwormz/unifork/issues/new/choose).
+Describe what happened and what you expected. For bugs, include the app version
+and operating system. In **Settings → About**, select **Copy diagnostics** and
+review the output before sharing it.
+
+Keep tokens, passwords, session cookies, real network addresses, device names,
+and VPN profiles out of public reports. Report suspected vulnerabilities
+privately through the [security policy](SECURITY.md).
+
+## Pull requests
+
+1. Open an issue to discuss substantial changes. Small documentation fixes can
+   go directly to a pull request.
+2. Target the `dev` integration branch. Protected `main` receives release pull
+   requests with required CI checks and linear history. Releases use `v*` tags
+   from `main`.
+3. Keep each commit focused and follow [Conventional Commits](https://www.conventionalcommits.org/).
+   Examples include `fix: preserve exit order on import` and
+   `docs: clarify the backup location`.
+4. Update tests and both READMEs when changing the behavior they describe.
+   Use synthetic fixtures and screenshots. Leave version bumps and release
+   notes to the maintainer.
+5. Describe the user-facing change, the checks run, and the platforms tested.
+
+## Interface text and translations
+
+Keep the keys and interpolation placeholders in
+[en.ts](ui/src/lib/i18n/en.ts) and [ru.ts](ui/src/lib/i18n/ru.ts) in sync.
+Keep Cyrillic UI text in `ru.ts`. Use translation keys in components and tests.
+
+## Development and checks
+
+See the [README](README.md#development) for setup. Run the following before
+opening a pull request.
+
+```sh
+(cd ui && npm ci && npm run build)
+cargo fmt --check
+cargo clippy --all-targets --features fake-driver -- -D warnings
+cargo test --features fake-driver
+(cd ui && npm test && npx svelte-check && npm run build)
+deslop-please
+python3 scripts/test_packaging.py
+python3 -B scripts/test_release_version.py
+```
+
+Regenerate screenshots with `npm --prefix scripts/screenshots ci && npm --prefix scripts/screenshots exec -- playwright install chromium && npm --prefix scripts/screenshots run shoot`.
+
+Install [deslop-please](https://github.com/deterministic-machines/deslop-please)
+and resolve reported structural problems at their source. When changing
+documentation, check relative links from the files that contain them.
+
+Use only synthetic test data. Use documentation addresses from `192.0.2.0/24`,
+`198.51.100.0/24`, or `203.0.113.0/24`, and names under `example.com` for
+network examples. Use the fake driver or local fixtures for tests. Keep real
+router state, addresses, credentials, and build output out of commits.
+
+## Releasing
+
+1. Merge changes into `dev` and add release notes under `## [Unreleased]` in
+   [CHANGELOG.md](CHANGELOG.md). The first release already has its
+   `[0.0.1]` section. GitHub makes the manual workflow available once
+   its file is on the default branch.
+2. Run **Prepare or tag release** in GitHub Actions, select `dev`, and enter
+   a stable version such as `0.0.2` without the `v` prefix. The workflow
+   updates the Cargo and npm versions, dates the changelog entry in UTC, and
+   opens `release/v<version>` against `main`.
+3. Review the release PR, wait for the required checks, and merge it into
+   `main`. The same workflow then checks the merged versions and changelog,
+   tags the merge commit as `v<version>`, and pushes the tag with
+   `RELEASE_TOKEN`. That push starts `release.yml`, which builds, signs and
+   publishes the release. A tag pushed with the workflow's `GITHUB_TOKEN`
+   would not start it.
+4. Check that the run publishes both Linux archives, their Sigstore bundles,
+   and `SHA256SUMS`. Verify that the GHCR version and `latest` tags each
+   resolve to the attested amd64/arm64 index. Merge `main` back into `dev`
+   before preparing the next release.
+
+If automatic tagging fails, or for a release without a release PR, push the
+tag yourself. The updater accepts it the same way, because it checks the
+`push` event, the tag ref and `release.yml`, not who pushed.
+
+```sh
+git fetch origin main
+VERSION=0.0.2
+COMMIT=REPLACE_WITH_MERGED_COMMIT_SHA
+git merge-base --is-ancestor "$COMMIT" origin/main &&
+  git tag -a "v$VERSION" "$COMMIT" -m "UniFork $VERSION" &&
+  git push origin "refs/tags/v$VERSION"
+```
+
+Configure `RELEASE_TOKEN` as a GitHub Actions secret. Use a fine-grained
+personal access token scoped to `itwormz/unifork` with **Contents** and
+**Pull requests** set to **Read and write**. The account must be allowed to
+push `release/v*` branches and `v*` tags and to open PRs against `main`.
+Events from this token start the normal PR checks and the release workflow.
+Image and release publishing use GitHub's built-in token and OIDC. If the
+GHCR package already exists, grant this repository Actions write access to it.
+
+## License and conduct
+
+Contributions must be compatible with the [MIT License](LICENSE). Preserve
+third-party license notices and follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+For confidential conduct reports, open an issue titled **Private contact request**
+and ask for a private channel. Share identifying details and evidence only
+through that channel.

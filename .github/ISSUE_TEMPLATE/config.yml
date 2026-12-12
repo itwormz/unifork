@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: How to use UniFork
+    url: https://github.com/itwormz/unifork#readme
+    about: Installation, configuration, updates, and links to the Russian guide.
+  - name: Security and confidential reports
+    url: https://github.com/itwormz/unifork/security/advisories/new
+    about: Report a suspected vulnerability privately.

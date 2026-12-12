@@ -1,0 +1,12 @@
+[
+  {"_id": "wan-a", "name": "WAN A", "purpose": "wan", "enabled": true, "wan_type": "dhcp", "wan_networkgroup": "WAN"},
+  {"_id": "wan-b", "name": "WAN B", "purpose": "wan", "enabled": true, "wan_type": "dhcp", "wan_networkgroup": "WAN2", "wan_ip": "203.0.113.9"},
+  {"_id": "vpn-one", "name": "VPN One", "purpose": "vpn-client", "vpn_type": "wireguard-client", "enabled": true, "wireguard_client_private_key": "fixture-not-a-key", "wireguard_client_configuration_file": "[Interface]\nPrivateKey = fixture-not-a-key\n\n[Peer]\nPublicKey = fixture-not-a-key\nEndpoint = vpn.example.com:51820\nAllowedIPs = 0.0.0.0/0\n"},
+  {"_id": "vpn-two", "name": "VPN Two", "purpose": "vpn-client", "vpn_type": "wireguard-client", "enabled": false},
+  {"_id": "vpn-three", "name": "VPN Three", "purpose": "vpn-client", "vpn_type": "openvpn-client", "enabled": true, "openvpn_configuration": "client\ndev tun\nremote ovpn.example.com 1194 udp\nremote 192.0.2.44\n"},
+  {"_id": "lan-office", "name": "Office", "purpose": "corporate", "ip_subnet": "192.0.2.1/24", "vlan_enabled": false, "dhcpd_dns_enabled": true, "dhcpd_dns_1": "192.0.2.53", "dhcpd_dns_2": ""},
+  {"_id": "lan-guests", "name": "Guests", "purpose": "guest", "ip_subnet": "198.51.100.1/24", "vlan_enabled": true, "vlan": "20", "dhcpd_dns_enabled": false, "dhcpd_dns_1": "198.51.100.53"},
+  {"_id": "lan-iot", "name": "IoT", "purpose": "corporate", "ip_subnet": "198.51.100.129/25", "vlan_enabled": true, "vlan": 30},
+  {"_id": "lan-kids", "name": "Kids", "purpose": "vlan-only", "vlan_enabled": true, "vlan": "40"},
+  {"_id": "lan-lab", "name": "Lab", "purpose": "corporate", "ip_subnet": "203.0.113.1/24"}
+]

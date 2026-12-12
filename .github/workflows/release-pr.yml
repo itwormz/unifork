@@ -1,0 +1,110 @@
+name: Prepare or tag release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable release version (X.Y.Z), without a v prefix
+        required: true
+        type: string
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-pr-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prepare:
+    if: >-
+      github.repository == 'itwormz/unifork' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare release metadata
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          python3 scripts/release_version.py prepare "$VERSION"
+          python3 scripts/release_version.py notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
+          git add Cargo.toml Cargo.lock ui/package.json ui/package-lock.json CHANGELOG.md
+          if ! git diff --cached --quiet; then
+            git -c user.name="UniFork release automation" \
+              -c user.email="release@users.noreply.github.com" \
+              commit -m "chore(release): prepare v$VERSION"
+          fi
+      - name: Push release branch and open PR
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          : "${GH_TOKEN:?Configure RELEASE_TOKEN}"
+          existing_tag=$(git ls-remote --tags --refs origin "refs/tags/v$VERSION")
+          if [[ -n "$existing_tag" ]]; then
+            echo "Tag v$VERSION already exists" >&2
+            exit 1
+          fi
+          branch="release/v$VERSION"
+          existing=$(gh pr list --base main --head "$branch" --json url --jq '.[0].url // empty')
+          if [[ -n "$existing" ]]; then
+            printf '%s\n' "$existing"
+            exit 0
+          fi
+          gh auth setup-git --hostname github.com
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --base main --head "$branch" --title "chore(release): v$VERSION" \
+            --body-file "$RUNNER_TEMP/release-notes.md"
+
+  # A tag pushed with GITHUB_TOKEN would not start release.yml. The release
+  # token's push does, with the `push` event and tag ref the updater verifies.
+  tag:
+    if: >-
+      github.repository == 'itwormz/unifork' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'release/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate the merged release
+        id: release
+        env:
+          RELEASE_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          version="${RELEASE_BRANCH#release/v}"
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+          python3 scripts/release_version.py notes "$version" > /dev/null
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      - name: Push the release tag
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          : "${RELEASE_TOKEN:?Configure RELEASE_TOKEN}"
+          git -c user.name="UniFork release automation" \
+            -c user.email="release@users.noreply.github.com" \
+            tag -a "$RELEASE_TAG" -m "UniFork ${RELEASE_TAG#v}" HEAD
+          auth=$(printf 'x-access-token:%s' "$RELEASE_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push origin "refs/tags/$RELEASE_TAG"

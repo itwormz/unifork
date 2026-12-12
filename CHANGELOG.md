@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes to UniFork will be documented here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project follows [Semantic Versioning](https://semver.org/).
+
+## [0.0.1] - 2026-12-12
+
+### Added
+
+- Interactive UniFi routing map with device groups, destinations, and WAN and VPN exits.
+- Import of existing routes, editable drafts, and an apply plan that checks for conflicting router changes.
+- Scheduled DNS and HTTPS list refreshes with previews, history, and rollback.
+- WireGuard and OpenVPN client management, ordered VPN failover, Kill Switch, and exit IP checks.
+- English and Russian interfaces, light and dark themes, an event journal, and copyable diagnostics.
+- SQLite backups and restore, plus JSON settings export and import.
+- Update notifications and optional verified self-updates on writable systemd installations.
+- Docker images and Linux systemd release archives for x86_64 and ARM64.
+- Built-in HTTPS with a self-signed certificate, and trust in the gateway by its certificate fingerprint.
+
+[0.0.1]: https://github.com/itwormz/unifork/releases/tag/v0.0.1

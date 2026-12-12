@@ -1,0 +1,6 @@
+[
+  {"mac": "02:00:00:00:00:01", "name": "Laptop A", "hostname": "laptop-a", "ip": "192.0.2.10", "network_id": "lan-office", "is_wired": false},
+  {"mac": "02:00:00:00:00:02", "name": "", "hostname": "printer-b", "ip": "192.0.2.11", "network_id": "lan-office", "is_wired": true},
+  {"mac": "02:00:00:00:00:03", "ip": "198.51.100.20", "network_id": "lan-guests"},
+  {"mac": "02:00:00:00:00:04", "name": "Sensor D", "network_id": "lan-iot", "is_wired": true}
+]

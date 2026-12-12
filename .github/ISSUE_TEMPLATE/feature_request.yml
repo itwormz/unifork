@@ -1,0 +1,20 @@
+name: Suggest an improvement
+description: Describe a routing or management task that UniFork could make easier.
+title: "[Idea] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English and Russian are welcome. Use synthetic examples and keep credentials, real network addresses, and device names out of this public issue.
+  - type: textarea
+    id: need
+    attributes:
+      label: What would this help with?
+      description: Describe the task and what makes it difficult today.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested behavior
+      description: Describe a useful result. Examples and alternatives are welcome.

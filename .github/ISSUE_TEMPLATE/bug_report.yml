@@ -1,0 +1,35 @@
+name: Application bug
+description: Report a crash, error, or unexpected behavior in UniFork.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English and Russian are welcome. This issue is public. Remove API tokens, passwords, cookies, real IP addresses and hostnames, device names, and VPN configuration before posting.
+        For a suspected vulnerability, follow the [security policy](https://github.com/itwormz/unifork/blob/main/SECURITY.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Describe the actual and expected behavior.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Platform and installation
+      description: Include the operating system, architecture, and how you installed UniFork.
+      placeholder: Linux ARM64, Docker Compose
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps or additional context
+      description: Describe what led up to the problem. Use synthetic data in any examples.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: About → Copy diagnostics
+      description: Paste the output from Settings → About → Copy diagnostics. Review it for tokens and addresses before posting. If you cannot open About, include the UniFork version if known.
+      render: text

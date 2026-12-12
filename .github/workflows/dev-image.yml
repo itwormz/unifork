@@ -1,0 +1,21 @@
+name: Dev image
+
+on:
+  push:
+    branches: [dev]
+
+permissions: {}
+
+concurrency:
+  group: dev-image
+  cancel-in-progress: true
+
+jobs:
+  image:
+    if: github.repository == 'itwormz/unifork'
+    uses: ./.github/workflows/image.yml # zizmor: ignore[self-repository] -- actionlint supports the same-commit ./ form
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write

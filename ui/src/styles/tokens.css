@@ -1,0 +1,67 @@
+/* Colours and sizes of the UI (UniFi-style). Each colour is written once as
+   light-dark(light, dark); the scheme picks the side. Dark by default, light when
+   the system asks for it; `data-theme` on <html> (prefs.ts) overrides both. */
+
+:root {
+  color-scheme: dark;
+  --page: light-dark(#f4f5f7, #131416);
+  --card: light-dark(#fff, #1c1e21);
+  --field: light-dark(#eceef1, #25272a);
+  --field-focus: light-dark(#fff, #2b2d30);
+  --focus: #0e69d8;
+  --accent: light-dark(#0b62d0, #4797ff);
+  --text: light-dark(#1b1d20, #dee0e3);
+  --muted: light-dark(#5b626b, #b7bcc1);
+  --text-button: light-dark(#3a3f46, #cbced2);
+  --seg: light-dark(#e4e7ea, #292b2f);
+  --seg-on: light-dark(#fff, #34383e);
+  --cb-off: light-dark(#8a929c, #737c87);
+  --line: light-dark(#dde0e4, #2a2b2d);
+  --rail: light-dark(#e8eaed, #0f1012);
+  --danger: light-dark(#c9323a, #f0565b);
+  --ok: light-dark(#1d7a55, #3fcf8e);
+  --warning: light-dark(#8c4d04, #ffc271);
+  --on-warning: light-dark(#fff, #1b1300);
+  --on-accent: #fff;
+  /* Map colours, fitted to the same range. */
+  --grid: light-dark(#d9dde2, #22262c);
+  --well: light-dark(#eaecef, #17191c);
+  --well-border: light-dark(#d6d9de, #24262a);
+  --inactive-line: light-dark(#7d8590, #6c747e);
+  --warn-card: light-dark(#fbf1dc, #2b2619);
+  --radius: 8px;
+  --board-radius: 14px;
+}
+
+/* The system theme unless one is chosen: `data-theme` on <html> wins either way. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* The page scrollbar's place is kept, so nothing shifts when it appears. */
+html {
+  scrollbar-gutter: stable;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font: 13px/1.4 system-ui, sans-serif;
+}

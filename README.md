@@ -1,0 +1,171 @@
+<p align="center">
+  <img src="assets/brand/unifork/logo.svg" width="144" alt="UniFork logo">
+</p>
+
+<h1 align="center">UniFork</h1>
+
+<p align="center">
+  <b>Visual routing between VPNs for UniFi gateways</b>
+</p>
+
+<p align="center">
+
+🇬🇧 **English** · 🇷🇺 [Русский](README.ru.md)
+
+[![Latest release](https://img.shields.io/github/v/release/itwormz/unifork?sort=semver&label=release&color=626bdf&logo=github)](https://github.com/itwormz/unifork/releases)
+[![Tests](https://github.com/itwormz/unifork/actions/workflows/tests.yml/badge.svg)](https://github.com/itwormz/unifork/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
+
+</p>
+
+UniFork shows on one map which devices go to which destinations and through which exit: WAN or one of your VPNs. You change routes there, and UniFork writes them to the gateway as UniFi policy-based routes. Domains and address lists are resolved by UniFork itself, so routing by domain does not depend on UniFi DNS.
+
+**💜 Support development**
+
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor%20on%20GitHub-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/itwormz)
+[![Donate with crypto](https://img.shields.io/badge/Donate%20with%20crypto-5b5bd6)](https://nowpayments.io/donation/itworm)
+
+![Routing map](docs/screenshots/map-dark.png)
+
+## ✨ Features
+
+- 🗺️ **Routing map.** Device groups, destinations and WAN and VPN exits on one screen. Existing UniFi routes are imported on first start.
+- 🌐 **Domains and lists without UniFi DNS.** UniFork resolves domains with the resolvers you choose and downloads address lists by HTTPS link. Addresses follow DNS record lifetimes, sharp changes are held for review, and every version can be rolled back.
+- 🔐 **VPN exits.** WireGuard and OpenVPN clients, failover across several exits in your order, Kill Switch, and a public IP check of each exit.
+- 📝 **Changes under review.** Edits stay drafts until **Apply**. The apply plan lists every router change and stops if someone changed the same rules in UniFi.
+- 💾 **Backups.** Scheduled backups and backups before Apply, updates and restore. Settings export and import between installations.
+- 🔄 **Updates.** Notices about new releases. A systemd installation can update itself after checking the release signature.
+- 🌍 English and Russian, light and dark themes.
+
+<details>
+<summary>📸 More screenshots</summary>
+
+![Routing map in light mode](docs/screenshots/map-light.png)
+![Data settings](docs/screenshots/settings-data.png)
+
+</details>
+
+## 📋 Requirements
+
+- A UniFi gateway and an API key from UniFi Network.
+- Linux on x86_64 or ARM64 with Docker Compose 2.30 or later, or with systemd.
+
+## 🚀 Quick start
+
+1. In UniFi Network, open **Settings → Control Plane → Integrations** and create an API key.
+2. Create a hash of your UniFork password. The command asks for the password twice and prints the hash:
+
+   ```sh
+   docker run --rm -it ghcr.io/itwormz/unifork:latest hash-password
+   ```
+
+3. Create `unifork.env` with three values:
+
+   ```sh
+   UNIFORK_URL=https://192.0.2.1
+   UNIFORK_TOKEN=your-api-key
+   UNIFORK_ADMIN_PASSWORD_HASH=$argon2id$v=19$m=19456,t=2,p=1$…
+   ```
+
+4. Start UniFork with the [Docker Compose file](#-docker) below: `docker compose up -d`.
+5. Run `docker compose logs unifork`. The gateway's certificate is self-signed, so the log names its fingerprint: `set UNIFORK_CONTROLLER_FINGERPRINT=…`. Add that line to `unifork.env` and run `docker compose up -d` again.
+6. Open `https://<host>:4188`, accept the self-signed certificate, and sign in as `admin` with your password.
+
+## 📦 Installation
+
+### 🐳 Docker
+
+```yaml
+services:
+  unifork:
+    image: ghcr.io/itwormz/unifork:latest
+    env_file:
+      - path: unifork.env
+        format: raw
+    network_mode: host
+    volumes:
+      - unifork-data:/var/lib/unifork
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+volumes:
+  unifork-data:
+```
+
+Update with `docker compose pull && docker compose up -d`.
+
+### 🖥️ Proxmox VE
+
+An LXC container in one command through [Proxmox VE Helper-Scripts](https://community-scripts.github.io/ProxmoxVE/) is coming soon.
+
+### 🐧 Linux with systemd
+
+Download `unifork-<version>-linux-<x86_64|aarch64>.tar.gz` from [Releases](https://github.com/itwormz/unifork/releases), then generate the password hash and put it with the other values into `/etc/unifork/unifork.env`:
+
+```sh
+sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin unifork
+sudo install -d -m 0755 /opt/unifork /etc/unifork
+sudo tar -xzf unifork-*-linux-*.tar.gz -C /opt/unifork --no-same-owner
+sudo install -m 0600 /opt/unifork/unifork.env.example /etc/unifork/unifork.env
+sudo install -m 0644 /opt/unifork/unifork.service /etc/systemd/system/
+/opt/unifork/unifork hash-password
+sudoedit /etc/unifork/unifork.env
+sudo systemctl daemon-reload
+sudo systemctl enable --now unifork
+journalctl -u unifork
+```
+
+To let UniFork install updates itself, give the service user the program directory: `sudo chown unifork:unifork /opt/unifork /opt/unifork/unifork`. Otherwise UniFork only notifies about new releases. See [updates](docs/updates.md).
+
+## ⚙️ Configuration
+
+UniFork reads its settings from environment variables: `unifork.env` for Docker, `/etc/unifork/unifork.env` for systemd.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `UNIFORK_URL` | required | Gateway address, `https://` only. |
+| `UNIFORK_TOKEN` | required | UniFi API key. |
+| `UNIFORK_ADMIN_PASSWORD_HASH` | required | Hash of the sign-in password from `unifork hash-password`. The password needs at least 12 characters. |
+| `UNIFORK_CONTROLLER_FINGERPRINT` | — | SHA-256 fingerprint of the gateway's self-signed certificate. UniFork logs the value to set. |
+| `UNIFORK_SITE` | `default` | UniFi site. |
+| `UNIFORK_ADMIN_USER` | `admin` | Sign-in name. |
+| `UNIFORK_BIND` | `0.0.0.0:4188` | Listen address and port. |
+| `UNIFORK_TLS` | `on` | `off` serves plain HTTP for a reverse proxy that terminates TLS. |
+| `UNIFORK_TLS_CERT`, `UNIFORK_TLS_KEY` | — | Your own PEM certificate and key instead of the self-signed one. |
+| `UNIFORK_CA_FILE` | — | PEM CA that signed the gateway certificate, instead of the fingerprint. |
+| `UNIFORK_DATA_DIR` | `/var/lib/unifork` | Database, backups, session key and certificate. |
+
+## 🔒 Security
+
+- Create a separate UniFi account for the API key with only the permissions UniFork needs.
+- UniFork serves HTTPS itself, verifies the gateway certificate, and keeps the session key and its own certificate private to the service user.
+- No telemetry. Besides the gateway, UniFork reaches only DNS, your list links, `ifconfig.co` for exit IP checks and GitHub for update checks, which can be turned off.
+- Report vulnerabilities privately as described in the [security policy](SECURITY.md).
+
+## 🧩 Compatibility
+
+See the [UniFi compatibility report](docs/compatibility.md).
+
+## 🛠️ Development
+
+Build the UI with Node.js 22 or later, then the binary with a current Rust toolchain. Cargo embeds `ui/dist` into the binary.
+
+```sh
+(cd ui && npm ci && npm run build)
+cargo build --locked
+```
+
+For UI work, set the required variables, run the backend over plain HTTP on loopback, and start Vite, which proxies `/api` to it:
+
+```sh
+UNIFORK_BIND=127.0.0.1:4188 UNIFORK_TLS=off UNIFORK_DATA_DIR=.local/data cargo run -- serve
+(cd ui && npm run dev)
+```
+
+Checks and conventions are in the [contribution guide](CONTRIBUTING.md). Please follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+## 📄 License
+
+[MIT](LICENSE). UniFork is an independent project with no affiliation with Ubiquiti Inc. UniFi is a trademark of Ubiquiti Inc.

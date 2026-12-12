@@ -1,0 +1,615 @@
+//! First-run import: turns the router's existing rules into groups and destinations.
+
+use super::{CoreError, ipcheck::CHECK_RULE};
+use crate::{
+    driver::{RouterRule, RouterState, RuleTarget},
+    model::{
+        AddressEntry, Destination, DestinationId, DestinationKind, GroupId, Members, Origin, Ports,
+        Timestamp, validate_name,
+    },
+    store::{Entity, Repo, Store, StoreError},
+};
+
+const ALL_DEVICES_GROUP: &str = "Все устройства";
+const UNKNOWN_SOURCES: &str = "источники правила не распознаны";
+const UNNAMED_RULE: &str = "Правило без имени";
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ImportReport {
+    pub groups: usize,
+    pub destinations: usize,
+    pub read_only: usize,
+}
+
+/// Imports every router rule as an applied destination linked to it, unless the store
+/// already has data. UniFork's own check rules are not imported.
+pub async fn import_if_empty(
+    store: &Store,
+    state: &RouterState,
+    now: Timestamp,
+) -> Result<ImportReport, CoreError> {
+    let rules: Vec<RouterRule> = state
+        .rules
+        .iter()
+        .filter(|rule| rule.name != CHECK_RULE)
+        .cloned()
+        .collect();
+    let report = store
+        .write(move |repo| {
+            if !repo.is_empty()? {
+                return Ok(ImportReport::default());
+            }
+            import_rules(repo, &rules, now)
+        })
+        .await?;
+    Ok(report)
+}
+
+fn import_rules(
+    repo: &Repo,
+    rules: &[RouterRule],
+    now: Timestamp,
+) -> Result<ImportReport, StoreError> {
+    let mut report = ImportReport::default();
+    let mut groups: Vec<(Members, GroupId)> = Vec::new();
+    let mut numbered = 0;
+
+    for rule in rules {
+        if matches!(&rule.sources, Members::Some { networks, devices } if networks.is_empty() && devices.is_empty())
+        {
+            let (mut destination, _) = destination_of(rule, now);
+            destination.kind = DestinationKind::Addresses;
+            destination.domains.clear();
+            destination.read_only = Some(UNKNOWN_SOURCES.to_string());
+            let id = repo.save_destination_draft(None, destination, Vec::new())?;
+            repo.promote(Entity::Destination(id))?;
+            report.destinations += 1;
+            report.read_only += 1;
+            continue;
+        }
+        let (mut destination, addresses) = destination_of(rule, now);
+        // R20: a read-only rule gets a group of its own. Its destination is
+        // never written, so a shared group's draft would wait on it forever.
+        let read_only = destination.read_only.is_some();
+        let shared = groups
+            .iter()
+            .find(|(members, _)| !read_only && *members == rule.sources);
+        let group = match shared {
+            Some((_, id)) => *id,
+            None => {
+                let name = if rule.sources == Members::All {
+                    ALL_DEVICES_GROUP.to_string()
+                } else {
+                    numbered += 1;
+                    format!("Группа {numbered}")
+                };
+                let id = repo.save_group_draft(None, name, rule.sources.clone())?;
+                repo.promote(Entity::Group(id))?;
+                if !read_only {
+                    groups.push((rule.sources.clone(), id));
+                }
+                report.groups += 1;
+                id
+            }
+        };
+
+        if read_only {
+            report.read_only += 1;
+        }
+        destination.groups.insert(group);
+        destination.exits = vec![rule.exit.clone()];
+        destination.enabled = rule.enabled;
+        destination.kill_switch = rule.kill_switch;
+        let id = repo.save_destination_draft(None, destination, addresses)?;
+        repo.promote(Entity::Destination(id))?;
+        // The active exit is the exit of a rule UniFork is linked to.
+        if let Some(rule_id) = &rule.id {
+            repo.set_destination_rule(id, Some(rule_id))?;
+            repo.set_active_exit(id, Some(&rule.exit))?;
+        }
+        report.destinations += 1;
+    }
+
+    if numbered > 0 {
+        repo.set_setting("rename_suggested", serde_json::json!(true))?;
+    }
+    Ok(report)
+}
+
+/// The rule's own name when the model accepts it, otherwise a name derived from its id.
+fn rule_name(rule: &RouterRule) -> String {
+    if let Ok(name) = validate_name(&rule.name) {
+        return name;
+    }
+    match &rule.id {
+        Some(id) => {
+            let text: String = format!("Правило {}", id.0).chars().take(100).collect();
+            validate_name(&text).unwrap_or_else(|_| UNNAMED_RULE.to_string())
+        }
+        None => UNNAMED_RULE.to_string(),
+    }
+}
+
+fn destination_of(rule: &RouterRule, now: Timestamp) -> (Destination, Vec<AddressEntry>) {
+    let mut destination = Destination {
+        id: DestinationId(0),
+        name: rule_name(rule),
+        kind: DestinationKind::Addresses,
+        domains: Vec::new(),
+        list_url: None,
+        ports: Ports::default(),
+        resolvers: Vec::new(),
+        internal: false,
+        read_only: None,
+        groups: Default::default(),
+        exits: Vec::new(),
+        enabled: true,
+        kill_switch: false,
+    };
+    let mut addresses = Vec::new();
+    match &rule.target {
+        RuleTarget::Everything => destination.kind = DestinationKind::Everything,
+        RuleTarget::Addresses { values, ports } => {
+            destination.ports = ports.clone();
+            addresses = values
+                .iter()
+                .map(|value| AddressEntry {
+                    value: value.clone(),
+                    origin: Origin::Imported,
+                    comment: String::new(),
+                    first_seen: now,
+                    last_confirmed: now,
+                    watch_domain: None,
+                })
+                .collect();
+        }
+        RuleTarget::RouterDomains { domains, ports } => {
+            destination.kind = DestinationKind::RouterDomains;
+            destination.domains = domains.clone();
+            destination.ports = ports.clone();
+        }
+        RuleTarget::Unsupported { summary } => destination.read_only = Some(summary.clone()),
+    }
+    (destination, addresses)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use serde_json::Value;
+
+    use super::*;
+    use crate::{
+        driver::unifi::state_from_responses,
+        model::{AddressValue, ExitId, Group, Mac, NetworkId, RuleId},
+    };
+
+    fn fixture(text: &str) -> Vec<Value> {
+        serde_json::from_str(text).unwrap()
+    }
+
+    fn state() -> RouterState {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/unifi/");
+        let read = |name: &str| fixture(&std::fs::read_to_string(format!("{dir}{name}")).unwrap());
+        state_from_responses(
+            &read("networkconf.json"),
+            &read("clients.json"),
+            &read("trafficroutes.json"),
+            &read("vpn_connections.json"),
+            &read("devices.json"),
+        )
+    }
+
+    fn rule(id: &str, name: &str, sources: Members, target: RuleTarget) -> RouterRule {
+        RouterRule {
+            id: Some(RuleId(id.into())),
+            name: name.into(),
+            enabled: true,
+            kill_switch: false,
+            sources,
+            target,
+            exit: ExitId("wan-a".into()),
+            revision: String::new(),
+        }
+    }
+
+    fn lan() -> Members {
+        Members::some([NetworkId("lan".into())], []).unwrap()
+    }
+
+    fn state_of(rules: Vec<RouterRule>) -> RouterState {
+        RouterState {
+            networks: Vec::new(),
+            clients: Vec::new(),
+            exits: Vec::new(),
+            rules,
+        }
+    }
+
+    fn addresses_target() -> RuleTarget {
+        RuleTarget::Addresses {
+            values: vec![AddressValue::parse("192.0.2.0/24").unwrap()],
+            ports: Ports::parse("443").unwrap(),
+        }
+    }
+
+    /// (groups, destinations, address entries per destination id) of an applied store.
+    async fn snapshot(
+        store: &Store,
+    ) -> (
+        Vec<Group>,
+        Vec<Destination>,
+        Vec<(DestinationId, Vec<AddressEntry>)>,
+    ) {
+        store
+            .read(|r| {
+                let groups = r
+                    .groups()?
+                    .into_iter()
+                    .map(|g| g.applied.unwrap())
+                    .collect();
+                let destinations: Vec<Destination> = r
+                    .destinations()?
+                    .into_iter()
+                    .map(|d| d.applied.unwrap())
+                    .collect();
+                let mut addresses = Vec::new();
+                for d in &destinations {
+                    addresses.push((d.id, r.addresses(d.id)?));
+                }
+                Ok((groups, destinations, addresses))
+            })
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn fixture_rules_with_equal_sources_share_one_group() {
+        let store = Store::open_memory();
+        let report = import_if_empty(&store, &state(), 1000).await.unwrap();
+        // 4-network group, the lab group, and the ALL_CLIENTS region rule's own group.
+        assert_eq!(
+            report,
+            ImportReport {
+                groups: 3,
+                destinations: 6,
+                read_only: 1
+            }
+        );
+        let (groups, destinations, addresses) = snapshot(&store).await;
+        let names: Vec<_> = groups.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["Группа 1", "Группа 2", "Все устройства"]);
+        let nets =
+            |ids: &[&str]| Members::some(ids.iter().map(|i| NetworkId((*i).into())), []).unwrap();
+        assert_eq!(
+            groups[0].members,
+            nets(&["lan-guests", "lan-iot", "lan-kids", "lan-office"])
+        );
+        assert_eq!(
+            groups[1].members,
+            Members::some(
+                [NetworkId("lan-lab".into())],
+                [Mac::parse("02:00:00:00:00:01").unwrap()]
+            )
+            .unwrap()
+        );
+        assert_eq!(groups[2].members, Members::All);
+
+        let state = state();
+        let group_of = |rule_id: &str| {
+            let index = state
+                .rules
+                .iter()
+                .position(|r| r.id.as_ref().unwrap().0 == rule_id)
+                .unwrap();
+            let groups = &destinations[index].groups;
+            assert_eq!(groups.len(), 1, "{rule_id}");
+            *groups.first().unwrap()
+        };
+        for id in ["rule-ip-2", "rule-ip-3", "rule-domain"] {
+            assert_eq!(group_of(id), group_of("rule-ip-1"), "{id}");
+        }
+        assert_eq!(group_of("rule-ip-1"), groups[0].id);
+        assert_eq!(group_of("rule-internet"), groups[1].id);
+        assert_eq!(group_of("rule-region"), groups[2].id);
+
+        for (rule, destination) in state.rules.iter().zip(&destinations) {
+            assert_eq!(destination.name, rule.name);
+            assert_eq!(destination.exits, std::slice::from_ref(&rule.exit));
+            assert_eq!(destination.enabled, rule.enabled);
+            assert_eq!(destination.kill_switch, rule.kill_switch);
+        }
+        let kinds: Vec<_> = destinations.iter().map(|d| d.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                DestinationKind::Addresses,
+                DestinationKind::Addresses,
+                DestinationKind::Addresses,
+                DestinationKind::RouterDomains,
+                DestinationKind::Everything,
+                DestinationKind::Addresses,
+            ]
+        );
+        assert!(!destinations[3].domains.is_empty());
+        let region = &destinations[5];
+        assert!(region.read_only.is_some());
+        assert!(addresses[5].1.is_empty());
+        assert!(!addresses[0].1.is_empty());
+    }
+
+    #[tokio::test]
+    async fn target_kinds_map_to_destinations() {
+        let ports = Ports::parse("443").unwrap();
+        let state = state_of(vec![
+            rule("r1", "Addr", lan(), addresses_target()),
+            rule(
+                "r2",
+                "Dom",
+                lan(),
+                RuleTarget::RouterDomains {
+                    domains: vec!["example.com".into()],
+                    ports: ports.clone(),
+                },
+            ),
+            rule("r3", "All", Members::All, RuleTarget::Everything),
+            rule(
+                "r4",
+                "Region",
+                Members::All,
+                RuleTarget::Unsupported {
+                    summary: "region".into(),
+                },
+            ),
+        ]);
+        let store = Store::open_memory();
+        let report = import_if_empty(&store, &state, 7).await.unwrap();
+        assert_eq!(
+            report,
+            ImportReport {
+                groups: 3,
+                destinations: 4,
+                read_only: 1
+            }
+        );
+        let (groups, d, addresses) = snapshot(&store).await;
+        assert_eq!(groups[1].name, "Все устройства");
+        assert_eq!(groups[1].members, Members::All);
+        // R20: the read-only region rule has a group of its own.
+        assert_eq!(groups[2].members, Members::All);
+        assert_ne!(d[2].groups, d[3].groups);
+        assert_eq!(d[0].kind, DestinationKind::Addresses);
+        assert_eq!(d[0].ports, ports);
+        assert_eq!(addresses[0].1.len(), 1);
+        assert_eq!(d[1].kind, DestinationKind::RouterDomains);
+        assert_eq!(d[1].domains, ["example.com"]);
+        assert_eq!(d[1].ports, ports);
+        assert!(addresses[1].1.is_empty());
+        assert_eq!(d[2].kind, DestinationKind::Everything);
+        assert_eq!(d[3].kind, DestinationKind::Addresses);
+        assert_eq!(d[3].read_only.as_deref(), Some("region"));
+        assert!(addresses[3].1.is_empty());
+    }
+
+    #[tokio::test]
+    async fn destination_copies_exit_enabled_and_kill_switch() {
+        let mut r = rule("r1", "A", lan(), addresses_target());
+        r.enabled = false;
+        r.kill_switch = true;
+        r.exit = ExitId("vpn-1".into());
+        let store = Store::open_memory();
+        import_if_empty(&store, &state_of(vec![r]), 7)
+            .await
+            .unwrap();
+        let (_, d, _) = snapshot(&store).await;
+        assert_eq!(d[0].exits, [ExitId("vpn-1".into())]);
+        assert!(!d[0].enabled);
+        assert!(d[0].kill_switch);
+        let active = store.read(|r| r.active_exit(DestinationId(1))).await;
+        assert_eq!(active.unwrap(), Some(ExitId("vpn-1".into())));
+    }
+
+    #[tokio::test]
+    async fn import_without_rule_id_sets_no_active_exit() {
+        let r = RouterRule {
+            id: None,
+            ..rule("r1", "A", lan(), addresses_target())
+        };
+        let store = Store::open_memory();
+        import_if_empty(&store, &state_of(vec![r]), 7)
+            .await
+            .unwrap();
+        let (active, linked) = store
+            .read(|r| {
+                Ok((
+                    r.active_exit(DestinationId(1))?,
+                    r.destination_rule(DestinationId(1))?,
+                ))
+            })
+            .await
+            .unwrap();
+        assert_eq!(active, None);
+        assert_eq!(linked, None);
+    }
+
+    #[tokio::test]
+    async fn unusable_rule_name_gets_a_fallback() {
+        let state = state_of(vec![
+            rule("r1", "  ", lan(), addresses_target()),
+            rule("r2", &"x".repeat(101), lan(), addresses_target()),
+            RouterRule {
+                id: None,
+                ..rule("r3", "a\nb", lan(), addresses_target())
+            },
+        ]);
+        let store = Store::open_memory();
+        let report = import_if_empty(&store, &state, 7).await.unwrap();
+        assert_eq!(report.destinations, 3);
+        let (_, d, _) = snapshot(&store).await;
+        let names: Vec<_> = d.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["Правило r1", "Правило r2", "Правило без имени"]);
+    }
+
+    #[tokio::test]
+    async fn rule_with_unrecognised_sources_is_read_only_without_routing() {
+        let empty = Members::Some {
+            networks: Default::default(),
+            devices: Default::default(),
+        };
+        let state = state_of(vec![
+            rule("r1", "Broken", empty, addresses_target()),
+            rule("r2", "Fine", lan(), addresses_target()),
+        ]);
+        let store = Store::open_memory();
+        let report = import_if_empty(&store, &state, 7).await.unwrap();
+        assert_eq!(
+            report,
+            ImportReport {
+                groups: 1,
+                destinations: 2,
+                read_only: 1
+            }
+        );
+        let (groups, d, addresses) = snapshot(&store).await;
+        assert_eq!(groups.len(), 1);
+        assert!(d[0].groups.is_empty() && d[0].exits.is_empty());
+        assert_eq!(d[1].groups, BTreeSet::from([groups[0].id]));
+        assert_eq!(
+            d[0].read_only.as_deref(),
+            Some("источники правила не распознаны")
+        );
+        assert_eq!(d[0].kind, DestinationKind::Addresses);
+        assert!(addresses[0].1.is_empty());
+    }
+
+    #[tokio::test]
+    async fn non_empty_store_blocks_import() {
+        let store = Store::open_memory();
+        store
+            .write(|r| r.save_group_draft(None, "Draft".into(), lan()).map(|_| ()))
+            .await
+            .unwrap();
+        let report = import_if_empty(&store, &state(), 1000).await.unwrap();
+        assert_eq!(report, ImportReport::default());
+        let (groups, destinations, setting) = store
+            .read(|r| {
+                Ok((
+                    r.groups()?,
+                    r.destinations()?,
+                    r.setting("rename_suggested")?,
+                ))
+            })
+            .await
+            .unwrap();
+        assert_eq!(groups.len(), 1);
+        assert!(destinations.is_empty());
+        assert_eq!(setting, None);
+    }
+
+    #[tokio::test]
+    async fn failure_mid_import_leaves_store_empty() {
+        // A reversed range is constructible but rejected by the store's address check.
+        let bad = RuleTarget::Addresses {
+            values: vec![AddressValue::Range(
+                "192.0.2.9".parse().unwrap(),
+                "192.0.2.1".parse().unwrap(),
+            )],
+            ports: Ports::default(),
+        };
+        let state = state_of(vec![
+            rule("r1", "Fine", lan(), addresses_target()),
+            rule("r2", "Bad", lan(), bad),
+        ]);
+        let store = Store::open_memory();
+        assert!(import_if_empty(&store, &state, 7).await.is_err());
+        assert!(store.read(|r| r.is_empty()).await.unwrap());
+        assert_eq!(
+            store.read(|r| r.setting("rename_suggested")).await.unwrap(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn import_is_idempotent() {
+        let store = Store::open_memory();
+        import_if_empty(&store, &state(), 1000).await.unwrap();
+        let second = import_if_empty(&store, &state(), 2000).await.unwrap();
+        assert_eq!(second, ImportReport::default());
+        assert_eq!(store.read(|r| r.destinations()).await.unwrap().len(), 6);
+    }
+
+    #[tokio::test]
+    async fn imported_addresses_have_origin_imported() {
+        let store = Store::open_memory();
+        import_if_empty(&store, &state(), 1000).await.unwrap();
+        let (destinations, entries) = store
+            .read(|r| {
+                let destinations = r.destinations()?;
+                let mut entries = Vec::new();
+                for d in &destinations {
+                    entries.extend(r.addresses(d.applied.as_ref().unwrap().id)?);
+                }
+                Ok((destinations, entries))
+            })
+            .await
+            .unwrap();
+        assert!(!entries.is_empty());
+        assert!(entries.iter().all(|e| e.origin == Origin::Imported
+            && e.first_seen == 1000
+            && e.last_confirmed == 1000));
+        let read_only: Vec<_> = destinations
+            .iter()
+            .filter(|d| d.applied.as_ref().unwrap().read_only.is_some())
+            .collect();
+        assert_eq!(read_only.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn destination_keeps_router_rule_id() {
+        let store = Store::open_memory();
+        import_if_empty(&store, &state(), 1000).await.unwrap();
+        let rule_ids = store
+            .read(|r| {
+                let mut ids = Vec::new();
+                for d in r.destinations()? {
+                    ids.push(r.destination_rule(d.applied.unwrap().id)?.unwrap().0);
+                }
+                Ok(ids)
+            })
+            .await
+            .unwrap();
+        assert_eq!(rule_ids.len(), 6);
+        assert!(rule_ids.contains(&"rule-region".to_string()));
+    }
+
+    /// R20: a read-only rule never shares its group, or a draft of that
+    /// group would wait forever on a destination UniFork never writes.
+    #[tokio::test]
+    async fn read_only_rules_get_groups_of_their_own() {
+        let store = Store::open_memory();
+        let region = || RuleTarget::Unsupported {
+            summary: "регион".into(),
+        };
+        let rules = vec![
+            rule("r1", "Регион", lan(), region()),
+            rule("r2", "Сайт", lan(), addresses_target()),
+            rule("r3", "Регион 2", lan(), region()),
+            rule("r4", "Сайт 2", lan(), addresses_target()),
+        ];
+
+        let report = import_if_empty(&store, &state_of(rules), 1000)
+            .await
+            .unwrap();
+
+        assert_eq!(report.groups, 3);
+        assert_eq!(report.read_only, 2);
+        let (groups, d, _) = snapshot(&store).await;
+        assert!(groups.iter().all(|g| g.members == lan()));
+        let group_of: Vec<GroupId> = d.iter().map(|d| *d.groups.first().unwrap()).collect();
+        assert_eq!(group_of[1], group_of[3], "writable rules share a group");
+        assert_ne!(group_of[0], group_of[1]);
+        assert_ne!(group_of[2], group_of[1]);
+        assert_ne!(group_of[0], group_of[2]);
+    }
+}
