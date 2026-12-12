@@ -9,7 +9,7 @@ fake-driver = []
 [dependencies]
 argon2 = { version = "0.5", features = ["std"] }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "tokio"] }
-base64 = "0.22"
+base64 = "0.23"
 bytes = "1"
 futures-util = { version = "0.3", default-features = false }
 hickory-resolver = "0.25.2"
