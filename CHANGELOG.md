@@ -5,6 +5,12 @@ All notable changes to UniFork will be documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Saving a domain or list destination fetches its addresses at once, so the change can be applied right away instead of waiting up to 30 seconds as "addresses not obtained".
+
 ## [0.0.1] - 2026-12-12
 
 ### Added
