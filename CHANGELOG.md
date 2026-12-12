@@ -7,9 +7,14 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Search in the UniFork device list in router settings.
+
 ### Fixed
 
 - Saving a domain or list destination fetches its addresses at once, so the change can be applied right away instead of waiting up to 30 seconds as "addresses not obtained".
+- The Changes panel keeps its Apply button when it is opened from a settings form.
 
 ## [0.0.1] - 2026-12-12
 
