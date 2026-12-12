@@ -121,7 +121,8 @@ test("router_tab_shows_no_secret_fields", async () => {
   expect(await screen.findByText("https://192.0.2.1")).toBeTruthy();
   expect(screen.getByText("default")).toBeTruthy();
   expect(screen.getByText("Токен")).toBeTruthy();
-  expect(container.querySelector("input, textarea")).toBeNull();
+  // Connection settings are read-only here; the only field searches the device list.
+  expect(container.querySelector("input:not([type=search]), textarea")).toBeNull();
   expect(document.body.textContent).not.toMatch(/SECRET/);
   expect(document.body.textContent).not.toMatch(/парол|password/i);
 });
@@ -256,6 +257,31 @@ test("router_settings_pick_the_device", async () => {
   await fireEvent.change(pick, { target: { value: "" } });
   await fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
   expect(api.saveRouterSettings).toHaveBeenLastCalledWith({ self_device: null });
+});
+
+test("router_device_search_narrows_the_list_but_keeps_the_choice", async () => {
+  const api = fakeApi();
+  api.getRouterSettings.mockResolvedValueOnce({ self_device: "02:00:00:00:00:02", detected: null });
+  await open(api);
+  const pick = (await screen.findByLabelText("Устройство в списке клиентов")) as HTMLSelectElement;
+  await vi.waitFor(() => expect(pick.value).toBe("02:00:00:00:00:02"));
+  const names = () => within(pick).getAllByRole("option").map((o) => o.textContent);
+  const all = names();
+
+  const search = screen.getByRole("searchbox", { name: "Поиск устройства" });
+  await fireEvent.input(search, { target: { value: "laptop" } });
+  expect(names()).toContain("Laptop (192.0.2.22)");
+  expect(names()).toContain("Автоматически");
+  expect(names().length).toBeLessThan(all.length);
+  // The chosen device stays, so a search never changes the choice by itself.
+  expect(pick.value).toBe("02:00:00:00:00:02");
+
+  // A MAC matches without separators too.
+  await fireEvent.input(search, { target: { value: "020000000004" } });
+  expect(names()).toContain("02:00:00:00:00:04 (203.0.113.7)");
+
+  await fireEvent.input(search, { target: { value: "" } });
+  expect(names()).toEqual(all);
 });
 
 test("router_device_detected_hint", async () => {
