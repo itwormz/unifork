@@ -945,12 +945,15 @@ async fn preview_reports_dropped_lines() {
 #[tokio::test]
 async fn domains_destination_resolves_and_shows_freshness() {
     let h = Harness::persistent().await;
-    answer(&h, "a.example.com", &["203.0.113.5"]);
+    // The save fetches at once; a failure stays in the freshness, not the save.
     let id = h
         .create_destination(domains_body("Сайт", &["A.Example.com."]))
         .await;
-    assert!(h.destination_entry(id).await["freshness"].is_null());
+    let freshness = &h.destination_entry(id).await["freshness"];
+    assert!(freshness["last_error"].is_string(), "{freshness}");
+    assert!(h.versions(id).await.is_empty());
 
+    answer(&h, "a.example.com", &["203.0.113.5"]);
     let (status, outcome) = h
         .send(
             Method::POST,
@@ -977,6 +980,31 @@ async fn domains_destination_resolves_and_shows_freshness() {
     assert_eq!(versions[0]["added"], 1);
     assert_eq!(versions[0]["removed"], 0);
     assert!(versions[0].get("entries").is_none());
+}
+
+#[tokio::test]
+async fn saved_domains_draft_is_resolved_before_the_plan_is_read() {
+    let h = Harness::persistent().await;
+    answer(&h, "a.example.com", &["203.0.113.5"]);
+    let id = h
+        .create_destination(domains_body("Сайт", &["a.example.com"]))
+        .await;
+    let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
+    let group = group_id(&model, "Группа 1");
+    let (status, body) = h
+        .routing(id, json!({"groups": [group], "exits": ["vpn1"]}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, plan) = h.send(Method::GET, "/api/v2/plan", None).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let item = plan["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == format!("destination:{id}"))
+        .unwrap_or_else(|| panic!("{plan}"));
+    assert_eq!(item["blocked_codes"], json!([]), "{plan}");
 }
 
 #[tokio::test]
@@ -1082,11 +1110,10 @@ async fn versions_list_only_the_effective_config() {
     let dest = h
         .create_destination(domains_body("Сайт", &["a.example.com"]))
         .await;
-    let refresh = format!("/api/v2/destinations/{dest}/refresh");
-    h.send(Method::POST, &refresh, None).await;
     let old = h.versions(dest).await[0]["id"].as_i64().unwrap();
 
-    // A new source config: the old version is not listed, nothing is yet.
+    // A new source config: the save fetches its first version, and only that
+    // one is listed.
     let (status, _) = h
         .send(
             Method::PUT,
@@ -1095,10 +1122,6 @@ async fn versions_list_only_the_effective_config() {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(h.versions(dest).await, Vec::<Value>::new());
-
-    let (_, outcome) = h.send(Method::POST, &refresh, None).await;
-    assert_eq!(outcome["outcome"], "new_current", "{outcome}");
     let versions = h.versions(dest).await;
     assert_eq!(versions.len(), 1, "{versions:?}");
     assert_ne!(versions[0]["id"], old);

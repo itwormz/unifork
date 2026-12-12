@@ -332,7 +332,7 @@ export const ru = {
   "queue.discardConfirm": "Сбросить",
   "code.needs_confirmation": "нужно подтверждение удаления",
   "code.read_only": "правило этого типа UniFork пока не правит",
-  "code.not_resolved": "адреса ещё не получены",
+  "code.not_resolved": "адреса не получены — причина во вкладке «Настройки» этого «Куда»",
   "code.no_addresses": "нет адресов",
   "code.no_domains": "нет доменов",
   "code.exit_missing": "выход недоступен",

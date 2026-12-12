@@ -333,7 +333,7 @@ export const en: Record<keyof typeof ru, string> = {
   "queue.discardConfirm": "Discard",
   "code.needs_confirmation": "awaiting confirmation of the delete",
   "code.read_only": "UniFork does not edit rules of this type yet",
-  "code.not_resolved": "addresses not obtained yet",
+  "code.not_resolved": "addresses not obtained — the reason is in the destination's Settings tab",
   "code.no_addresses": "no addresses",
   "code.no_domains": "no domains",
   "code.exit_missing": "the exit is unavailable",
