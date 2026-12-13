@@ -12,6 +12,7 @@ use crate::{
         sync::{
             Synced,
             drift::{entries, hand_edits, keep_draft, object},
+            record, unrecorded,
         },
     },
     driver::{DriverError, RouterDriver},
@@ -119,21 +120,32 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         let state = self.driver.read_state().await?;
         // The look is newer than the cached one, whatever the choice comes to.
         self.refresh();
-        let (edit, name) = self
+        let caps = self.driver.capabilities();
+        let (edit, name, unrecorded) = self
             .store
             .read(move |repo| {
                 let model = EffectiveModel::load(repo)?;
                 let name = model.name_of(&object(id)).unwrap_or_default();
-                Ok((hand_edits(&model, &state).remove(&id), name))
+                let edit = hand_edits(&model, &state).remove(&id);
+                let unrecorded = edit
+                    .is_none()
+                    .then(|| unrecorded(&model, &state, &caps, id))
+                    .flatten();
+                Ok((edit, name, unrecorded))
             })
             .await?;
-        let Some(edit) = edit else {
-            return Err(CoreError::NoHandEdit);
+        let synced = match (edit, unrecorded) {
+            (Some(edit), _) => {
+                if edit.revision() != revision {
+                    return Err(CoreError::Driver(DriverError::Conflict));
+                }
+                self.sync_one(id, Some(&edit)).await
+            }
+            // An earlier Restore wrote the router and could not save that it
+            // did: saving it is all a retry has left, with no second write.
+            (None, Some(version)) => Ok(record(&self.store, id, version).await),
+            (None, None) => return Err(CoreError::NoHandEdit),
         };
-        if edit.revision() != revision {
-            return Err(CoreError::Driver(DriverError::Conflict));
-        }
-        let synced = self.sync_one(id, Some(&edit)).await;
         self.refresh();
         match synced? {
             Synced::Done => {}
@@ -270,6 +282,42 @@ mod tests {
 
         assert_eq!(applied(&service, d).await.ports, https);
         assert!(service.plan(NOW + 10).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_restore_whose_record_was_not_saved_is_saved_on_retry() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        // Tracking moved on: the record of what the rule holds changes too.
+        answer(&service, &["192.0.2.2"]);
+        refresh(&service, d, LATER).await;
+        let revision = shown(&service, d).await;
+        let fail = |fail| service.store().write(move |repo| repo.fail_synced(fail));
+        fail(true).await.unwrap();
+
+        let first = service.restore_tracking(d, revision.clone(), LATER).await;
+
+        assert!(matches!(first, Err(CoreError::Store(_))), "{first:?}");
+        assert_eq!(targets(&rule_of(&service, d).await), set(&["192.0.2.2"]));
+        fail(false).await.unwrap();
+        let writes = service.driver().write_attempts();
+
+        service
+            .restore_tracking(d, revision, LATER + 10)
+            .await
+            .unwrap();
+
+        assert_eq!(service.driver().write_attempts(), writes, "no second write");
+        let model = model(&service).await;
+        let entry = &model.destinations[&d];
+        assert_eq!(
+            entry.synced.as_ref().map(|v| v.id),
+            entry.applied_resolved.as_ref().map(|v| v.id)
+        );
+        assert_eq!(
+            kinds(&service).await.last().map(String::as_str),
+            Some(kind::HAND_EDIT_RESTORED)
+        );
     }
 
     #[tokio::test]

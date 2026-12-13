@@ -167,6 +167,18 @@ impl<'a> Repo<'a> {
         Ok(())
     }
 
+    /// Makes saving which version a rule holds fail, or work again.
+    #[cfg(test)]
+    pub(crate) fn fail_synced(&self, fail: bool) -> Result<(), StoreError> {
+        self.conn.execute_batch(if fail {
+            "CREATE TEMP TRIGGER fail_synced BEFORE UPDATE OF synced_resolution ON destinations \
+             BEGIN SELECT RAISE(FAIL, 'disk full'); END;"
+        } else {
+            "DROP TRIGGER fail_synced;"
+        })?;
+        Ok(())
+    }
+
     pub fn is_empty(&self) -> Result<bool, StoreError> {
         let count: i64 = self.conn.query_row(
             "SELECT (SELECT COUNT(*) FROM groups) + (SELECT COUNT(*) FROM destinations)",
