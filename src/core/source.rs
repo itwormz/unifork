@@ -3,7 +3,7 @@
 
 use std::net::IpAddr;
 
-use ring::digest;
+use aws_lc_rs::digest;
 use serde::Serialize;
 
 use crate::model::{AddressValue, Destination, DestinationKind, IpNet, ModelError};
