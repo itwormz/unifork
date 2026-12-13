@@ -97,6 +97,11 @@ pub fn params(name: Option<&str>, reason: Option<&str>) -> BTreeMap<String, Stri
     params
 }
 
+/// The stdout line of a journal entry.
+pub(super) fn print(level: Level, kind: &str, object: &str, text: &str) {
+    println!("{} {kind} {object}: {text}", level.as_str());
+}
+
 /// `params` with the `variant` the UI words an event of several shapes by.
 pub fn variant(mut params: BTreeMap<String, String>, variant: &str) -> BTreeMap<String, String> {
     params.insert("variant".into(), variant.into());
@@ -164,7 +169,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         params: BTreeMap<String, String>,
         text: String,
     ) -> bool {
-        println!("{} {kind} {object}: {text}", level.as_str());
+        print(level, kind, object, &text);
         let (kind_owned, object_owned) = (kind.to_string(), object.to_string());
         let result = self
             .store

@@ -722,14 +722,20 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 if drift.is_empty() {
                     return Ok(Vec::new());
                 }
-                take(repo, &model, &state, &drift, &gone, now)
+                // The changes and their journal entries go in together: a
+                // change without its entry would not be seen again to retry.
+                let lines = take(repo, &model, &state, &drift, &gone, now)?;
+                for (level, kind, object, params, text) in &lines {
+                    repo.add_event(now, *level, kind, object, params, text)?;
+                }
+                Ok(lines)
             })
             .await;
         drop(guard);
         match lines {
             Ok(lines) => {
-                for (level, kind, object, params, text) in lines {
-                    self.record(now, level, kind, &object, params, text).await;
+                for (level, kind, object, _, text) in lines {
+                    events::print(level, kind, &object, &text);
                 }
             }
             Err(error) => eprintln!("drift: {error}"),
@@ -1024,6 +1030,26 @@ mod tests {
             "the names UniFork gave"
         );
         assert_eq!(applied(&service, other).await.name, "Twin");
+    }
+
+    #[tokio::test]
+    async fn a_router_change_is_taken_only_with_its_journal_entry() {
+        let service = service();
+        let d = fixed(&service).await;
+        let rule = rule_id(&service, d).await;
+        service
+            .driver()
+            .external_edit(&rule, |r| r.name = "Office".into());
+        let fail = |fail| service.store().write(move |repo| repo.fail_journal(fail));
+        fail(true).await.unwrap();
+
+        look(&service, NOW).await;
+
+        fail(false).await.unwrap();
+        assert_eq!(applied(&service, d).await.name, "Сайты", "not taken yet");
+        look(&service, LATER).await;
+        assert_eq!(applied(&service, d).await.name, "Office");
+        assert_eq!(last_event(&service).await.kind, kind::RULE_CHANGED);
     }
 
     #[tokio::test]
