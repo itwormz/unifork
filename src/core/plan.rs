@@ -29,6 +29,10 @@ pub struct DestinationEntry {
     /// `Domains`/`List`: the Current version of the effective config (D3).
     #[serde(skip)]
     pub resolved: Option<Resolution>,
+    /// The Current version of the applied config: `resolved` unless a draft
+    /// changes the config. It tells what a sync would write now.
+    #[serde(skip)]
+    pub applied_resolved: Option<Resolution>,
     /// The router rule the destination writes, once there is one.
     pub rule_id: Option<RuleId>,
     /// The version the destination's rule was last written with.
@@ -74,8 +78,19 @@ impl EffectiveModel {
         for stored in repo.destinations()? {
             if let Some(destination) = current(&stored) {
                 let id = destination.id;
-                let resolved = match SourceConfig::of(destination) {
-                    Some(config) => repo.current_resolution(id, &config.hash())?,
+                let hash = SourceConfig::of(destination).map(|c| c.hash());
+                let resolved = match &hash {
+                    Some(hash) => repo.current_resolution(id, hash)?,
+                    None => None,
+                };
+                let applied_hash = stored
+                    .applied
+                    .as_ref()
+                    .and_then(SourceConfig::of)
+                    .map(|c| c.hash());
+                let applied_resolved = match applied_hash {
+                    Some(applied) if Some(&applied) == hash.as_ref() => resolved.clone(),
+                    Some(applied) => repo.current_resolution(id, &applied)?,
                     None => None,
                 };
                 let synced = match repo.destination_synced(id)? {
@@ -86,6 +101,7 @@ impl EffectiveModel {
                     addresses: repo.addresses(id)?,
                     applied_addresses: repo.applied_addresses(id)?,
                     resolved,
+                    applied_resolved,
                     rule_id: repo.destination_rule(id)?,
                     synced,
                     active_exit: repo.active_exit(id)?,
@@ -114,6 +130,7 @@ impl EffectiveModel {
                     stored: without_draft(&entry.stored)?,
                     addresses: entry.applied_addresses.clone(),
                     resolved: None,
+                    applied_resolved: None,
                     ..entry.clone()
                 };
                 Some((id, entry))

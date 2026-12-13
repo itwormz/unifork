@@ -233,7 +233,7 @@ fn target_drift(
             let hash = SourceConfig::of(destination).map(|c| c.hash());
             let of_config = |v: &&Resolution| Some(&v.config_hash) == hash.as_ref();
             let synced = entry.synced.as_ref().filter(of_config)?;
-            let current = entry.resolved.as_ref().filter(of_config)?;
+            let current = entry.applied_resolved.as_ref().filter(of_config)?;
             let addresses = |version: &Resolution| match target_of(
                 destination,
                 &entry.applied_addresses,
@@ -687,12 +687,13 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                     return Ok(None);
                 };
                 // Known entries keep the domain they came from.
-                let known: Vec<AddressEntry> = [entry.resolved.as_ref(), entry.synced.as_ref()]
-                    .into_iter()
-                    .flatten()
-                    .flat_map(|v| v.entries.iter().cloned())
-                    .chain(entry.applied_addresses.iter().cloned())
-                    .collect();
+                let known: Vec<AddressEntry> =
+                    [&entry.resolved, &entry.applied_resolved, &entry.synced]
+                        .into_iter()
+                        .flatten()
+                        .flat_map(|v| v.entries.iter().cloned())
+                        .chain(entry.applied_addresses.iter().cloned())
+                        .collect();
                 let mut new = old.clone();
                 new.kind = DestinationKind::Addresses;
                 new.domains.clear();
@@ -1155,6 +1156,23 @@ mod tests {
         });
 
         assert!(hand_edits(&model(&service).await, &service.driver().state()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_draft_of_other_domains_does_not_hide_a_hand_edit() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let mut draft = applied(&service, d).await;
+        draft.domains = vec!["other.example".into()];
+        service
+            .store()
+            .write(move |repo| repo.save_destination_draft(Some(d), draft, Vec::new()))
+            .await
+            .unwrap();
+
+        let edits = hand_edits(&model(&service).await, &service.driver().state());
+
+        assert!(edits.contains_key(&d), "the router still holds the edit");
     }
 
     #[tokio::test]
