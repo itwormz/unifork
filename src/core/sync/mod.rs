@@ -3,6 +3,7 @@
 //! when no draft touches the destination (D3), and only over a rule that is
 //! still what UniFork wrote last.
 
+mod choice;
 mod drift;
 
 pub use drift::{HandEdit, hand_edits};
@@ -496,6 +497,52 @@ mod tests {
             .into_iter()
             .find(|r| r.id.as_ref() == Some(&id))
             .expect("rule is on the router")
+    }
+
+    /// One look of the router watch at `now`; each look must use a later
+    /// `now`, so the router is read again.
+    pub(super) async fn look(service: &TestService, now: Timestamp) {
+        let state = service.observe(now).await.expect("router read");
+        service.note_drift(now, &state).await;
+    }
+
+    pub(super) async fn model(service: &TestService) -> EffectiveModel {
+        service.store().read(EffectiveModel::load).await.unwrap()
+    }
+
+    pub(super) async fn applied(service: &TestService, d: DestinationId) -> Destination {
+        let model = model(service).await;
+        model.destinations[&d].stored.applied.clone().unwrap()
+    }
+
+    pub(super) async fn kinds(service: &TestService) -> Vec<String> {
+        let mut events = service.events(None, 100).await.unwrap();
+        events.reverse();
+        events.into_iter().map(|e| e.kind).collect()
+    }
+
+    /// A tracked destination with its LAN rule written, and the router's list
+    /// edited by hand after a first look.
+    pub(super) async fn hand_edited(service: &TestService) -> DestinationId {
+        let (d, _, _) = applied_once(service).await;
+        look(service, NOW).await;
+        let rule = rule_id(service, d).await;
+        service.driver().external_edit(&rule, |r| {
+            r.target = RuleTarget::Addresses {
+                values: vec![value("192.0.2.1"), value("203.0.113.9")],
+                ports: Ports::default(),
+            };
+        });
+        d
+    }
+
+    /// The rule revision the hand edit of `d` is shown in.
+    pub(super) async fn shown(service: &TestService, d: DestinationId) -> String {
+        hand_edits(&model(service).await, &service.driver().state())
+            .remove(&d)
+            .expect("a hand edit")
+            .revision()
+            .to_string()
     }
 
     pub(super) async fn rule_id(service: &TestService, d: DestinationId) -> RuleId {
