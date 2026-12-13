@@ -92,13 +92,29 @@ fn placeholder_of(repo: &Repo, rule: &RouterRule) -> Result<Option<Destination>,
         };
         match repo.destination_rule(destination.id)? {
             Some(linked) if linked == *rule_id => return Ok(Some(destination)),
-            None if unlinked.is_none() && destination.name == rule_name(rule) => {
+            None if unlinked.is_none() && named_by_0_0_2(&destination, rule) => {
                 unlinked = Some(destination);
             }
             _ => {}
         }
     }
     Ok(unlinked)
+}
+
+/// Whether 0.0.2 gave `destination` the name of `rule`. Its name for a rule
+/// with no usable name of its own was "Правило <id>".
+fn named_by_0_0_2(destination: &Destination, rule: &RouterRule) -> bool {
+    let legacy = || match (&rule.id, validate_name(&rule.name)) {
+        (Some(id), Err(_)) => {
+            destination.read_only.as_deref() == Some(UNKNOWN_SOURCES_0_0_2)
+                && destination
+                    .name
+                    .chars()
+                    .eq(format!("Правило {}", id.0).chars().take(100))
+        }
+        _ => false,
+    };
+    destination.name == rule_name(rule) || legacy()
 }
 
 /// The applied groups a writable destination may join. R20: a read-only
@@ -609,7 +625,8 @@ mod tests {
         store
             .write(move |repo| {
                 let (mut destination, _) =
-                    destination_of(&rule("r1", &name, lan(), addresses_target()), 1);
+                    destination_of(&rule("r1", "Broken", lan(), addresses_target()), 1);
+                destination.name = name;
                 destination.kind = DestinationKind::Addresses;
                 destination.domains.clear();
                 destination.read_only = Some(UNKNOWN_SOURCES_0_0_2.to_string());
@@ -640,6 +657,28 @@ mod tests {
         let (_, d, _) = snapshot(&store).await;
         assert_eq!(d.len(), 1);
         assert_eq!(d[0].read_only.as_deref(), Some(UNKNOWN_SOURCES));
+        let linked = store.read(move |r| r.destination_rule(old)).await.unwrap();
+        assert_eq!(linked, Some(RuleId("r1".into())));
+    }
+
+    #[tokio::test]
+    async fn a_placeholder_0_0_2_named_after_an_unnamed_rule_is_linked() {
+        let empty = Members::Some {
+            networks: Default::default(),
+            devices: Default::default(),
+        };
+        let store = Store::open_memory();
+        let old = placeholder_0_0_2(&store, "Правило r1").await;
+        let unnamed = rule("r1", "", empty, addresses_target());
+
+        let imported = store
+            .write(move |repo| import_new_rules(repo, &[unnamed], 7))
+            .await
+            .unwrap();
+
+        assert_eq!(imported, []);
+        let (_, d, _) = snapshot(&store).await;
+        assert_eq!(d.len(), 1);
         let linked = store.read(move |r| r.destination_rule(old)).await.unwrap();
         assert_eq!(linked, Some(RuleId("r1".into())));
     }
