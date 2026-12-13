@@ -297,6 +297,12 @@ test("router_device_typing_filters_but_only_a_pick_changes_the_choice", async ()
   expect(listed()).toEqual(["Автоматически", "02:00:00:00:00:04 203.0.113.7"]);
   await fireEvent.input(pick, { target: { value: "nothing-here" } });
   expect(screen.getByText("Нет устройств с «nothing-here»")).toBeTruthy();
+  // No match: Enter keeps the choice instead of taking «Automatic».
+  await fireEvent.keyDown(pick, { key: "Enter" });
+  expect(pick.getAttribute("aria-activedescendant")).toBeNull();
+  await fireEvent.keyDown(pick, { key: "Escape" });
+  expect(pick.value).toBe("Laptop (192.0.2.22)");
+  await fireEvent.click(pick);
   await fireEvent.input(pick, { target: { value: "" } });
   expect(listed()).toEqual(all);
 
@@ -317,6 +323,11 @@ test("router_device_typing_filters_but_only_a_pick_changes_the_choice", async ()
   await fireEvent.keyDown(pick, { key: "Enter" });
   expect(pick.value).toBe("Pixel (192.0.2.21)");
   expect(screen.queryByRole("listbox")).toBeNull();
+
+  // A key in the closed field replaces the shown choice, so the search is fresh.
+  pick.setSelectionRange(pick.value.length, pick.value.length);
+  await fireEvent.keyDown(pick, { key: "c" });
+  expect([pick.selectionStart, pick.selectionEnd]).toEqual([0, pick.value.length]);
 });
 
 test("router_device_detected_hint", async () => {

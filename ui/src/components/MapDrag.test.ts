@@ -999,6 +999,18 @@ test("pointing_at_a_trash_singles_out_the_link_it_removes", async () => {
   expect(line("group:1", "destination:3").classList.contains("dim")).toBe(false);
 });
 
+test("a_removed_link_leaves_no_link_singled_out", async () => {
+  const { container } = await show();
+  const line = container.querySelector('.link[data-from="group:1"][data-to="destination:3"] .line')!;
+  const can = trash(container, "group:1", "destination:1");
+  await fireEvent.pointerEnter(can, { pointerType: "mouse" });
+  expect(line.classList.contains("dim")).toBe(true);
+  // The trash goes with its link, without a pointerleave.
+  await fireEvent.click(can);
+  await tick();
+  expect(line.classList.contains("dim")).toBe(false);
+});
+
 test("touch_does_not_hover_a_link", async () => {
   const { container } = await show();
   const link = container.querySelector('.link[data-from="group:1"][data-to="destination:3"]')!;

@@ -14,6 +14,7 @@ test("a_host_is_shown_without_its_prefix_length", () => {
   expect(shown("203.0.113.9/32")).toBe("203.0.113.9");
   expect(shown("2001:db8::1/128")).toBe("2001:db8::1");
   expect(shown("203.0.113.0/24")).toBe("203.0.113.0/24");
+  expect(shown("2001:db8::/32")).toBe("2001:db8::/32");
 });
 
 test("long_lists_name_three_and_count_the_rest", () => {

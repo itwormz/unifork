@@ -134,8 +134,15 @@ function cardNames(m: Model, pick: <T>(s: Stored<T>) => T | null = current): (ke
 }
 
 /** A journal object (`destination:5`, `exit:wg0`, `router`) by name. */
+/** The plan item, and journal object, of the local settings. */
+export const SETTINGS_ITEM = "settings:portable";
+
 export const objectTitle = (m: Model, object: string): string =>
-  object === "router" ? t("events.router") : cardNames(m)(object);
+  object === "router"
+    ? t("events.router")
+    : object === SETTINGS_ITEM
+      ? t("transfer.localSettings")
+      : cardNames(m)(object);
 
 /** Each destination by its name, marked when it is off. */
 export function destinationTitles(m: Model): Record<number, string> {

@@ -71,6 +71,13 @@
   const leave = (l: Drawn) => {
     if (hovered === l.id) hovered = null;
   };
+  // A removed link's trash gets no pointerleave or blur: what pointed at it goes with it.
+  $effect(() => {
+    const ids = new Set(drawn.map((l) => l.id));
+    if (hovered !== null && !ids.has(hovered)) hovered = null;
+    if (doomed !== null && !ids.has(doomed)) doomed = null;
+    if (focused !== null && !ids.has(focused)) focused = null;
+  });
   const ends = (l: Drawn) => ({ from: names[l.from] ?? l.from, to: names[l.to] ?? l.to });
   const pick = (l: Drawn) => onselect({ kind: "link", link: l.conn });
 

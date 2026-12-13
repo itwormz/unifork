@@ -59,10 +59,17 @@
   function typed(e: Event) {
     query = (e.currentTarget as HTMLInputElement).value;
     open = true;
-    // The first match, not «Automatic»: Enter takes what was searched for.
-    active = query.trim() && shown.length > pinned.length ? pinned.length : 0;
+    // The first match, not «Automatic»: Enter takes what was searched for,
+    // and with no match Enter takes nothing.
+    if (!query.trim()) active = 0;
+    else active = shown.length > pinned.length ? pinned.length : -1;
   }
   function keydown(e: KeyboardEvent) {
+    // Typing into the closed field starts a search instead of adding to the
+    // shown choice: the character replaces the whole text.
+    if (!open && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      (e.currentTarget as HTMLInputElement).select();
+    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!open) return show();
@@ -111,6 +118,7 @@
     placeholder={open ? placeholder : ""}
     value={open ? query : closedText}
     onclick={show}
+    onpaste={(e) => !open && e.currentTarget.select()}
     oninput={typed}
     onkeydown={keydown}
   />
