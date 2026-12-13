@@ -28,7 +28,7 @@ use crate::{
     fetch::Fetcher,
     model::{
         AddressEntry, AddressValue, Destination, DestinationId, DestinationKind, Group, GroupId,
-        Level, Members, Origin, Resolution, ResolutionId, RuleId, Timestamp,
+        Level, Members, Origin, Ports, Resolution, ResolutionId, RuleId, Timestamp,
     },
     store::{Draft, Entity, Repo, StoreError},
 };
@@ -69,6 +69,9 @@ impl Field {
 pub struct HandEdit {
     #[serde(skip)]
     router: Vec<AddressValue>,
+    /// The ports of the rule on the router, which go with its addresses.
+    #[serde(skip)]
+    ports: Ports,
     /// How many addresses the rule holds on the router.
     router_count: usize,
     /// How many addresses tracking gives now: what writing it again puts back.
@@ -103,8 +106,14 @@ impl HandEdit {
         &self.router
     }
 
+    /// The ports of the rule on the router.
+    pub(super) fn ports(&self) -> &Ports {
+        &self.ports
+    }
+
     fn new(
         router: Vec<AddressValue>,
+        ports: Ports,
         tracked: &[AddressValue],
         version: &Resolution,
         rule_revision: String,
@@ -122,6 +131,7 @@ impl HandEdit {
             router_count: on_router.len(),
             tracked_count: by_tracking.len(),
             router,
+            ports,
             tracked_at: version.created_at,
             added,
             added_count,
@@ -292,6 +302,7 @@ fn target_drift(
             let (values, tracked, current) = hand_edit(entry, live)?;
             Some(HandEdit::new(
                 values.to_vec(),
+                ports.clone(),
                 &tracked,
                 current,
                 live.revision.clone(),
@@ -809,7 +820,7 @@ mod tests {
             },
         },
         driver::{DriverError, RouterDriver, fake::FakeOp},
-        model::{ExitId, Ports},
+        model::ExitId,
     };
 
     async fn last_event(service: &TestService) -> crate::model::Event {

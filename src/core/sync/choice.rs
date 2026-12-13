@@ -72,10 +72,13 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                             .flat_map(|v| v.entries.iter().cloned()),
                     )
                     .collect();
+                // The router's ports go with its addresses: Apply must not
+                // write the old ones back before drift adopts them.
                 let mut new = old.clone();
                 new.kind = DestinationKind::Addresses;
                 new.domains.clear();
                 new.list_url = None;
+                new.ports = edit.ports().clone();
                 let addresses = entries(edit.router(), &known, now);
                 repo.adopt_destination(new.clone(), Some(&addresses))?;
                 repo.set_destination_synced(id, None)?;
@@ -246,6 +249,27 @@ mod tests {
             .clone();
         assert_eq!(kept.comment, "mine");
         assert_eq!(kept.origin, Origin::Manual);
+    }
+
+    #[tokio::test]
+    async fn keeping_a_hand_edit_takes_the_routers_ports_with_its_addresses() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let rule = rule_id(&service, d).await;
+        let https = Ports::parse("443").unwrap();
+        let on_router = https.clone();
+        service.driver().external_edit(&rule, move |r| {
+            r.target = RuleTarget::Addresses {
+                values: vec![value("192.0.2.1"), value("203.0.113.9")],
+                ports: on_router,
+            };
+        });
+        let revision = shown(&service, d).await;
+
+        service.keep_hand_edit(d, revision, NOW + 10).await.unwrap();
+
+        assert_eq!(applied(&service, d).await.ports, https);
+        assert!(service.plan(NOW + 10).await.unwrap().is_empty());
     }
 
     #[tokio::test]
