@@ -139,7 +139,8 @@ enum Kept {
 #[derive(Debug, Default)]
 struct Drift {
     changed: Vec<(DestinationId, BTreeSet<Field>)>,
-    gone: Vec<DestinationId>,
+    /// Destinations whose rule the router lacks, with that rule.
+    gone: Vec<(DestinationId, RuleId)>,
     new: Vec<RouterRule>,
     hand_edits: BTreeMap<DestinationId, HandEdit>,
 }
@@ -157,7 +158,7 @@ impl Drift {
                 continue;
             }
             let Some(live) = live_rule(state, rule_id) else {
-                drift.gone.push(id);
+                drift.gone.push((id, rule_id.clone()));
                 continue;
             };
             let Some(groups) = applied_groups(model, destination) else {
@@ -361,7 +362,7 @@ fn take(
     model: &EffectiveModel,
     state: &RouterState,
     drift: &Drift,
-    gone: &BTreeSet<DestinationId>,
+    gone: &BTreeSet<(DestinationId, RuleId)>,
     now: Timestamp,
 ) -> Result<Vec<Line>, StoreError> {
     let mut lines = Vec::new();
@@ -387,7 +388,7 @@ fn take(
         };
         lines.push((Level::Info, kind::RULE_CHANGED, object(*id), params, text));
     }
-    for id in drift.gone.iter().filter(|id| gone.contains(id)) {
+    for (id, _) in drift.gone.iter().filter(|missed| gone.contains(missed)) {
         let name = turn_off(repo, &model.destinations[id])?;
         lines.push((
             Level::Warn,
@@ -701,10 +702,10 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         };
         let drift = Drift::of(&model, state);
         self.note_hand_edits(now, &model, &drift.hand_edits).await;
-        let gone: BTreeSet<DestinationId> = {
+        let gone: BTreeSet<(DestinationId, RuleId)> = {
             let mut watch = self.watch();
-            let missed: BTreeSet<_> = drift.gone.iter().copied().collect();
-            let twice = missed.intersection(&watch.gone_once).copied().collect();
+            let missed: BTreeSet<_> = drift.gone.iter().cloned().collect();
+            let twice = missed.intersection(&watch.gone_once).cloned().collect();
             watch.gone_once = missed;
             twice
         };
@@ -1334,6 +1335,37 @@ mod tests {
         assert_eq!(entry.rule_id, None);
         assert!(service.plan(NOW + 10).await.unwrap().is_empty());
         assert_eq!(kinds(&service).await.last().unwrap(), kind::RULE_GONE);
+    }
+
+    #[tokio::test]
+    async fn a_miss_of_the_rule_before_does_not_count_for_the_new_one() {
+        let service = service();
+        let d = fixed(&service).await;
+        service
+            .driver()
+            .external_delete(&rule_id(&service, d).await);
+        look(&service, NOW).await;
+        // A draft makes Apply compare the destination and create its rule again.
+        service
+            .store()
+            .write(move |repo| {
+                let groups = BTreeSet::from([GroupId(1)]);
+                repo.save_routing(d, groups, vec![ExitId("vpn".into())], true, true)
+            })
+            .await
+            .unwrap();
+        apply_all(&service).await;
+        let again = rule_id(&service, d).await;
+        service.driver().external_delete(&again);
+
+        look(&service, NOW + 10).await;
+
+        assert!(
+            applied(&service, d).await.enabled,
+            "the new rule's first miss"
+        );
+        look(&service, NOW + 20).await;
+        assert!(!applied(&service, d).await.enabled);
     }
 
     #[tokio::test]

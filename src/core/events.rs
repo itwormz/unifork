@@ -9,7 +9,7 @@ use super::{Service, apply::ItemResult, reason};
 use crate::{
     driver::{ExitStatus, RouterDriver, RouterState},
     fetch::Fetcher,
-    model::{AddressValue, DestinationId, Event, ExitId, Level, Timestamp},
+    model::{AddressValue, DestinationId, Event, ExitId, Level, RuleId, Timestamp},
     store::StoreError,
 };
 
@@ -78,9 +78,10 @@ pub(super) struct Watch {
     /// list each was journaled for; `None` before the first look, which only
     /// sets the baseline.
     pub(super) hand_edits: Option<BTreeMap<DestinationId, Vec<AddressValue>>>,
-    /// Destinations whose rule was missing at the last look: a second miss in
-    /// a row turns them off, so one odd read does not.
-    pub(super) gone_once: BTreeSet<DestinationId>,
+    /// Destinations whose rule was missing at the last look, with that rule:
+    /// a second miss of the same rule in a row turns them off, so one odd
+    /// read does not.
+    pub(super) gone_once: BTreeSet<(DestinationId, RuleId)>,
     /// The write count before the router read of the last `observe`.
     pub(super) read_at_write: u64,
 }
