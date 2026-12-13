@@ -65,7 +65,7 @@ export const en: Record<keyof typeof ru, string> = {
   "map.refuse.stale": "The model did not refresh — wait for the next update",
   "map.refuse.dirty": "Save or cancel the panel's edits first",
   "map.hintClose": "Close the hint",
-  "map.removeLink": "Remove the link",
+  "map.removeLink": "Remove the link \"{from}\" → \"{to}\"",
   "map.grabEnd": "Move the end of the link",
   "map.shield": "Kill Switch",
 

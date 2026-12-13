@@ -502,7 +502,7 @@ describe("in the app", () => {
       return { x, y, left: x, top: y, width: 200, height: 50, right: x + 200, bottom: y + 50, toJSON() {} } as DOMRect;
     });
     const { container } = await mountApp();
-    const trash = (from: string, to: string) => container.querySelector<SVGElement>(`.link[data-from="${from}"][data-to="${to}"] .trash`)!;
+    const trash = (from: string, to: string) => container.querySelector<SVGElement>(`.trash[data-from="${from}"][data-to="${to}"]`)!;
     await fireEvent.dblClick(face(container, "destination:1"));
     await fireEvent.input(within(drawer()).getByLabelText("Имя"), { target: { value: "Офис 2" } });
     await vi.advanceTimersByTimeAsync(0);

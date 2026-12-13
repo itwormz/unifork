@@ -37,6 +37,7 @@
   const arrows = $derived(links(model).filter((l) => !linking.removing.has(linkKey(l.conn))));
   const routes = $derived(connections(model));
   const titles = $derived(destinationTitles(model));
+  const names = $derived(Object.fromEntries([...cols.who, ...cols.where, ...cols.via].map((c) => [c.key, c.title])));
 
   // A port dragged towards the next column, a grabbed end of a link, the hint line, one save at a time.
   const linking = new LinkDrag({ model: () => model, rects: () => rects, point: (e) => point(e), api: () => api, changed: () => onchanged?.(), panelDirty: (id) => editing === destinationKey(id) });
@@ -239,6 +240,7 @@
     {lit}
     {selected}
     {titles}
+    {names}
     pending={linking.path}
     {onselect}
     onremove={(c) => linking.remove(c)}

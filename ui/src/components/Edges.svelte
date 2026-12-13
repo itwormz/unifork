@@ -15,6 +15,8 @@
     selected: Selection | null;
     /** Destination names by id. */
     titles: Record<number, string>;
+    /** Card titles by card key, to name both ends of a link. */
+    names: Record<string, string>;
     /** The path of a link being drawn, `null` when none. */
     pending?: string | null;
     onselect: (s: Selection) => void;
@@ -22,7 +24,7 @@
     /** The handle at the loose end of a link was pressed. */
     ongrab: (c: Connection, e: PointerEvent) => void;
   }
-  let { links, noodles, rects, lit, selected, titles, pending = null, onselect, onremove, ongrab }: Props = $props();
+  let { links, noodles, rects, lit, selected, titles, names, pending = null, onselect, onremove, ongrab }: Props = $props();
 
   type Spot = { x: number; y: number };
   type Drawn = Link & { d: string; id: string; handle: Spot; middle: Spot; shieldAt: Spot; orderAt: Spot };
@@ -55,6 +57,21 @@
       return true;
     }
   };
+  /** The link under the mouse; touch has no hover, so it never sets it. */
+  let hovered = $state<string | null>(null);
+  /** The link whose trash is under the mouse or the keyboard: it stands out alone, so the click's target is plain. */
+  let doomed = $state<string | null>(null);
+  /** The one link that shows its trash and handle: hovered, else focused, else the selected one. */
+  const active = $derived(hovered ?? focused);
+  const controls = (l: Drawn) => (active === null ? chosen(l) : active === l.id);
+  const faded = (l: Drawn) => (doomed !== null ? doomed !== l.id : lit !== null && !shines(l));
+  const enter = (e: PointerEvent, l: Drawn) => {
+    if (e.pointerType !== "touch") hovered = l.id;
+  };
+  const leave = (l: Drawn) => {
+    if (hovered === l.id) hovered = null;
+  };
+  const ends = (l: Drawn) => ({ from: names[l.from] ?? l.from, to: names[l.to] ?? l.to });
   const pick = (l: Drawn) => onselect({ kind: "link", link: l.conn });
 
   function key(e: KeyboardEvent, act: () => void) {
@@ -89,7 +106,7 @@
     {#each drawn.filter((l) => l.draft) as l (l.id)}
       <path
         class="mark"
-        class:dim={lit !== null && !shines(l)}
+        class:dim={faded(l)}
         d={l.d}
         style:stroke={l.color}
         data-from={l.from}
@@ -97,13 +114,22 @@
       />
     {/each}
     {#each drawn as l (l.id)}
-      <g class="link" class:chosen={chosen(l)} data-from={l.from} data-to={l.to}>
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <g
+        class="link"
+        class:chosen={chosen(l)}
+        data-from={l.from}
+        data-to={l.to}
+        onpointerenter={(e) => enter(e, l)}
+        onpointerleave={() => leave(l)}
+      >
+        {#if doomed === l.id}<path class="halo" d={l.d} />{/if}
         <path
           class="line"
           class:dashed={dashed(l)}
           class:draft={l.draft}
-          class:dim={lit !== null && !shines(l)}
-          class:lit={shines(l)}
+          class:dim={faded(l)}
+          class:lit={shines(l) || active === l.id}
           d={l.d}
           style:stroke={l.color}
           marker-end="url(#{marker(l.color)})"
@@ -125,7 +151,7 @@
         />
         <!-- Only the end away from the destination can be moved: the move then edits one destination. -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <circle class="grab" class:shown={focused === l.id} cx={l.handle.x} cy={l.handle.y} r="5" onpointerdown={(e) => !blind(l) && ongrab(l.conn, e)}>
+        <circle class="grab" class:shown={controls(l)} cx={l.handle.x} cy={l.handle.y} r="5" onpointerdown={(e) => !blind(l) && ongrab(l.conn, e)}>
           <title>{t("map.grabEnd")}</title>
         </circle>
         {#if l.shield && l.conn.exit !== undefined}
@@ -141,25 +167,46 @@
             <text class="order" text-anchor="middle" dy="4">{l.order}</text>
           </g>
         {/if}
-        <g
-          class="trash"
-          class:shown={focused === l.id}
-          transform="translate({l.middle.x} {l.middle.y})"
-          role="button"
-          tabindex="0"
-          aria-label={t("map.removeLink")}
-          onclick={(e) => {
-            e.stopPropagation();
-            if (!blind(l)) onremove(l.conn);
-          }}
-          onkeydown={(e) => key(e, () => onremove(l.conn))}
-          onfocus={(e) => keyboard(e) && (focused = l.id)}
-          onblur={() => (focused = null)}
-        >
-          <circle r="12" />
-          <text text-anchor="middle" dy="4">&#x1F5D1;</text>
-          <title>{t("map.removeLink")}</title>
-        </g>
+      </g>
+    {/each}
+    <!-- The trashes lie above every line: a neighbour's line must not take the pointer off a shown trash. -->
+    {#each drawn as l (l.id)}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <g
+        class="trash"
+        class:shown={controls(l)}
+        data-from={l.from}
+        data-to={l.to}
+        transform="translate({l.middle.x} {l.middle.y})"
+        role="button"
+        tabindex="0"
+        aria-label={t("map.removeLink", ends(l))}
+        onclick={(e) => {
+          e.stopPropagation();
+          if (!blind(l)) onremove(l.conn);
+        }}
+        onkeydown={(e) => key(e, () => onremove(l.conn))}
+        onpointerenter={(e) => {
+          enter(e, l);
+          if (e.pointerType !== "touch") doomed = l.id;
+        }}
+        onpointerleave={() => {
+          leave(l);
+          if (doomed === l.id) doomed = null;
+        }}
+        onfocus={(e) => {
+          if (!keyboard(e)) return;
+          focused = l.id;
+          doomed = l.id;
+        }}
+        onblur={() => {
+          focused = null;
+          doomed = null;
+        }}
+      >
+        <circle r="12" />
+        <text text-anchor="middle" dy="4">&#x1F5D1;</text>
+        <title>{t("map.removeLink", ends(l))}</title>
       </g>
     {/each}
   {/if}
@@ -253,19 +300,18 @@
     fill: var(--card);
     stroke: var(--danger);
   }
-  .chosen .grab,
-  .chosen .trash,
   .shown,
   .trash:focus-visible {
     opacity: 1;
     pointer-events: all;
   }
-  @media (hover: hover) {
-    .link:hover .grab,
-    .link:hover .trash {
-      opacity: 1;
-      pointer-events: all;
-    }
+  /* The link a trash would remove: a red glow under its line. */
+  .halo {
+    fill: none;
+    stroke: var(--danger);
+    stroke-width: 9;
+    stroke-opacity: 0.35;
+    stroke-linecap: round;
   }
   .trash:focus-visible {
     outline: none;

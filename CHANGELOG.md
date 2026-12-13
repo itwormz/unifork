@@ -19,6 +19,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- On the map, the trash of a link lies above all the lines and shows on one link at a time; pointing at it lights that link in red and fades the rest, and its tooltip names both ends, so it is plain which link it removes.
+- A discard the router refuses names the destinations and says what to do: the router already runs those drafts, so applying them only records them in UniFork.
 - Checking the IP of one VPN right after another no longer shows the previous VPN's address.
 - Long lists in the destination and group overviews (domains, networks, devices) show one item per line and fold after five, instead of a cut-off single line.
 

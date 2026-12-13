@@ -64,7 +64,7 @@ export const ru = {
   "map.refuse.stale": "Модель не обновилась — подождите обновления",
   "map.refuse.dirty": "Сначала сохраните или отмените правки в панели",
   "map.hintClose": "Закрыть подсказку",
-  "map.removeLink": "Удалить связь",
+  "map.removeLink": "Удалить связь «{from}» → «{to}»",
   "map.grabEnd": "Перенести конец связи",
   "map.shield": "Kill Switch",
 
