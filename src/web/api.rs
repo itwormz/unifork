@@ -212,6 +212,8 @@ pub(super) enum ApiError {
     InUse(Vec<DestinationId>),
     /// The router already carries drafts of these destinations.
     Diverged(Vec<DestinationId>),
+    /// The router was written and UniFork did not save it.
+    NotSaved(String),
 }
 
 fn invalid(message: impl ToString) -> ApiError {
@@ -235,6 +237,10 @@ impl From<CoreError> for ApiError {
         let status = match e {
             CoreError::Diverged(ids) => return ApiError::Diverged(ids),
             CoreError::InUse(ids) => return ApiError::InUse(ids),
+            CoreError::NotSaved(_) => {
+                eprintln!("storage: {e}");
+                return ApiError::NotSaved(e.to_string());
+            }
             CoreError::Driver(DriverError::Unavailable(_)) => StatusCode::SERVICE_UNAVAILABLE,
             CoreError::Driver(DriverError::Conflict)
             | CoreError::OtherConfig
@@ -267,6 +273,11 @@ impl IntoResponse for ApiError {
             ApiError::InUse(ids) => (
                 StatusCode::CONFLICT,
                 Json(json!({"error": "used by destinations", "code": "in_use", "destinations": ids})),
+            )
+                .into_response(),
+            ApiError::NotSaved(text) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": text, "code": "not_saved"})),
             )
                 .into_response(),
             ApiError::Diverged(ids) => (

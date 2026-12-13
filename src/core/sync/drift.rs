@@ -23,6 +23,7 @@ use crate::{
             DestinationEntry, EffectiveModel, hand_edit, normalized, rule_names, sources_of,
             target_of,
         },
+        source::SourceConfig,
     },
     driver::{RouterDriver, RouterRule, RouterState, RuleTarget},
     fetch::Fetcher,
@@ -152,6 +153,8 @@ struct Drift {
     gone: Vec<(DestinationId, RuleId)>,
     new: Vec<RouterRule>,
     hand_edits: BTreeMap<DestinationId, HandEdit>,
+    /// Tracked versions rules hold that the record does not name.
+    unrecorded: BTreeMap<DestinationId, ResolutionId>,
 }
 
 impl Drift {
@@ -194,6 +197,9 @@ impl Drift {
             if let Some(edit) = target_drift(entry, destination, live, &mut fields) {
                 drift.hand_edits.insert(id, edit);
             }
+            if let Some(version) = unrecorded(entry, destination, live) {
+                drift.unrecorded.insert(id, version);
+            }
             if !fields.is_empty() {
                 drift.changed.push((id, fields));
             }
@@ -203,8 +209,55 @@ impl Drift {
     }
 
     fn is_empty(&self) -> bool {
-        self.changed.is_empty() && self.gone.is_empty() && self.new.is_empty()
+        self.changed.is_empty()
+            && self.gone.is_empty()
+            && self.new.is_empty()
+            && self.unrecorded.is_empty()
     }
+}
+
+/// The tracked versions rules hold on the router that the record does not
+/// name, by destination.
+pub(super) fn unrecorded_versions(
+    model: &EffectiveModel,
+    state: &RouterState,
+) -> BTreeMap<DestinationId, ResolutionId> {
+    Drift::of(model, state).unrecorded
+}
+
+/// The tracked version the rule `live` holds while the record names another:
+/// a write that went through and whose record was not saved, a Restore's
+/// say. Only the record is left to do.
+fn unrecorded(
+    entry: &DestinationEntry,
+    destination: &Destination,
+    live: &RouterRule,
+) -> Option<ResolutionId> {
+    if !matches!(
+        destination.kind,
+        DestinationKind::Domains | DestinationKind::List
+    ) {
+        return None;
+    }
+    let hash = SourceConfig::of(destination).map(|c| c.hash());
+    let current = entry
+        .applied_resolved
+        .as_ref()
+        .filter(|v| Some(&v.config_hash) == hash.as_ref())?;
+    if entry.synced.as_ref().map(|v| v.id) == Some(current.id) {
+        return None;
+    }
+    let RuleTarget::Addresses { values: held, .. } = &live.target else {
+        return None;
+    };
+    let Ok(RuleTarget::Addresses {
+        values: tracked, ..
+    }) = target_of(destination, &entry.applied_addresses, Some(current))
+    else {
+        return None;
+    };
+    let held: BTreeSet<&AddressValue> = held.iter().collect();
+    (held == tracked.iter().collect()).then_some(current.id)
 }
 
 /// The hand edits of tracked addresses on the router, by destination.
@@ -398,6 +451,9 @@ fn take(
             )
         };
         lines.push((Level::Info, kind::RULE_CHANGED, object(*id), params, text));
+    }
+    for (&id, &version) in &drift.unrecorded {
+        repo.set_destination_synced(id, Some(version))?;
     }
     for (id, _) in drift.gone.iter().filter(|missed| gone.contains(missed)) {
         let name = turn_off(repo, &model.destinations[id])?;
@@ -732,7 +788,11 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             watch.gone_once = missed;
             twice
         };
-        if drift.changed.is_empty() && gone.is_empty() && drift.new.is_empty() {
+        if drift.changed.is_empty()
+            && gone.is_empty()
+            && drift.new.is_empty()
+            && drift.unrecorded.is_empty()
+        {
             guard.release_unwritten();
             return;
         }

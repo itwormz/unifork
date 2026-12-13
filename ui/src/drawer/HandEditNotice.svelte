@@ -51,7 +51,11 @@
     } catch (e) {
       // 409: the rule moved on the router, or the edit is gone: show the new look.
       const moved = e instanceof realApi.ApiError && e.status === 409;
-      if (!moved) {
+      if (e instanceof realApi.ApiError && e.code === "not_saved") {
+        // The router took the choice; the server saves it at its next look.
+        chosen = { id, revision };
+        failure = { id, text: t("handEdit.notSaved") };
+      } else if (!moved) {
         failure = { id, text: realApi.errorText(e) };
       } else {
         const shown = (await onchanged()) !== false;

@@ -134,6 +134,7 @@ export const en: Record<keyof typeof ru, string> = {
   "handEdit.moved": "The rule on the router has changed since: the new state is shown, choose again",
   "handEdit.movedUnread": "The rule on the router has changed, and the new state could not be loaded: reload the page",
   "handEdit.doneUnread": "The choice is made, and the new state could not be loaded: reload the page",
+  "handEdit.notSaved": "The router has the tracked addresses again, and UniFork could not save that: it saves it at its next look at the router",
   "drift.field.name": "name",
   "drift.field.enabled": "on/off",
   "drift.field.kill_switch": "Kill Switch",

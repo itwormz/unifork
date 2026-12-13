@@ -49,6 +49,18 @@ test("a_refused_choice_is_told", async () => {
   expect(onchanged).not.toHaveBeenCalled();
 });
 
+test("a_restore_the_router_took_but_the_server_did_not_save_is_told_as_made", async () => {
+  const { api } = mount();
+  api.restoreHandEdit.mockRejectedValueOnce(new ApiError(500, "not saved", undefined, "other", "", "not_saved"));
+  await fireEvent.click(screen.getByRole("button", { name: "Вернуть 4 IP" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "На роутере снова отслеживаемые адреса, а UniFork не смог это сохранить: сохранит при следующей проверке роутера",
+  );
+  for (const name of ["Оставить 5 IP", "Вернуть 4 IP"]) {
+    expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+  }
+});
+
 test("a_choice_about_an_older_look_rereads_the_model", async () => {
   const { api, onchanged } = mount();
   api.keepHandEdit.mockRejectedValueOnce(new ApiError(409, "conflict"));

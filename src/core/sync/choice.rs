@@ -11,8 +11,8 @@ use crate::{
         reason::Reason,
         sync::{
             Synced,
-            drift::{entries, hand_edits, keep_draft, object},
-            record, unrecorded,
+            drift::{entries, hand_edits, keep_draft, object, unrecorded_versions},
+            record,
         },
     },
     driver::{DriverError, RouterDriver},
@@ -120,17 +120,13 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         let state = self.driver.read_state().await?;
         // The look is newer than the cached one, whatever the choice comes to.
         self.refresh();
-        let caps = self.driver.capabilities();
         let (edit, name, unrecorded) = self
             .store
             .read(move |repo| {
                 let model = EffectiveModel::load(repo)?;
                 let name = model.name_of(&object(id)).unwrap_or_default();
                 let edit = hand_edits(&model, &state).remove(&id);
-                let unrecorded = edit
-                    .is_none()
-                    .then(|| unrecorded(&model, &state, &caps, id))
-                    .flatten();
+                let unrecorded = unrecorded_versions(&model, &state).remove(&id);
                 Ok((edit, name, unrecorded))
             })
             .await?;
@@ -157,6 +153,8 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             Synced::Skipped(reason) => {
                 return Err(CoreError::Store(StoreError::Invalid(reason.to_string())));
             }
+            // The router has the tracked addresses: only the record is behind.
+            Synced::Failed(CoreError::Store(e)) => return Err(CoreError::NotSaved(e)),
             Synced::Failed(e) => return Err(e),
             Synced::Nothing => return Err(CoreError::NoHandEdit),
         }
@@ -297,7 +295,7 @@ mod tests {
 
         let first = service.restore_tracking(d, revision.clone(), LATER).await;
 
-        assert!(matches!(first, Err(CoreError::Store(_))), "{first:?}");
+        assert!(matches!(first, Err(CoreError::NotSaved(_))), "{first:?}");
         assert_eq!(targets(&rule_of(&service, d).await), set(&["192.0.2.2"]));
         fail(false).await.unwrap();
         let writes = service.driver().write_attempts();
@@ -318,6 +316,51 @@ mod tests {
             kinds(&service).await.last().map(String::as_str),
             Some(kind::HAND_EDIT_RESTORED)
         );
+    }
+
+    #[tokio::test]
+    async fn a_restore_whose_record_was_not_saved_is_saved_by_the_next_look() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        answer(&service, &["192.0.2.2"]);
+        refresh(&service, d, LATER).await;
+        // A draft holds the destination back from the sync.
+        service
+            .store()
+            .write(move |repo| {
+                let mut draft = repo
+                    .destinations()?
+                    .into_iter()
+                    .find_map(|s| s.applied.filter(|x| x.id == d))
+                    .unwrap();
+                draft.name = "Renamed".into();
+                repo.save_destination_draft(Some(d), draft, Vec::new())?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let revision = shown(&service, d).await;
+        let fail = |fail| service.store().write(move |repo| repo.fail_synced(fail));
+        fail(true).await.unwrap();
+        let restored = service.restore_tracking(d, revision, LATER).await;
+        assert!(
+            matches!(restored, Err(CoreError::NotSaved(_))),
+            "{restored:?}"
+        );
+        fail(false).await.unwrap();
+        let writes = service.driver().write_attempts();
+
+        look(&service, LATER + 10).await;
+
+        assert_eq!(service.driver().write_attempts(), writes, "no second write");
+        let model = model(&service).await;
+        let entry = &model.destinations[&d];
+        assert!(entry.stored.draft.is_some(), "the draft stays");
+        assert_eq!(
+            entry.synced.as_ref().map(|v| v.id),
+            entry.applied_resolved.as_ref().map(|v| v.id)
+        );
+        assert!(hand_edits(&model, &service.driver().state()).is_empty());
     }
 
     #[tokio::test]

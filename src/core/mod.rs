@@ -59,6 +59,9 @@ pub enum CoreError {
     InUse(Vec<DestinationId>),
     /// The destination's addresses carry no hand edit to resolve (any more).
     NoHandEdit,
+    /// The router was written and the record of it was not saved; the next
+    /// look of the router saves it.
+    NotSaved(StoreError),
 }
 
 impl fmt::Display for CoreError {
@@ -78,6 +81,7 @@ impl fmt::Display for CoreError {
             CoreError::NoHandEdit => {
                 f.write_str("the router's addresses are no longer edited by hand")
             }
+            CoreError::NotSaved(e) => write!(f, "{}: {e}", apply::NOT_SAVED),
         }
     }
 }

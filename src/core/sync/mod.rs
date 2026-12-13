@@ -195,24 +195,6 @@ pub(super) fn pending_sync(model: &EffectiveModel) -> Vec<DestinationId> {
         .collect()
 }
 
-/// The tracked version the router's rule of `id` already holds while the
-/// record says another: a write that went through and whose record was not
-/// saved. Only the record is left to do.
-fn unrecorded(
-    model: &EffectiveModel,
-    state: &RouterState,
-    caps: &Capabilities,
-    id: DestinationId,
-) -> Option<ResolutionId> {
-    let entry = model.destinations.get(&id).filter(|e| written(e))?;
-    let current = entry.applied_resolved.as_ref()?;
-    if entry.synced.as_ref().map(|v| v.id) == Some(current.id) {
-        return None;
-    }
-    let holds = matches!(step(model, state, caps, entry, current, None), Step::Record);
-    holds.then_some(current.id)
-}
-
 /// What the destination's rule needs.
 enum Step {
     Skip(Reason),
