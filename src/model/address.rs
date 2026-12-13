@@ -1,6 +1,7 @@
 use std::{
     fmt,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    ops::ControlFlow,
 };
 
 use serde::{Deserialize, Serialize};
@@ -254,9 +255,14 @@ impl Span {
     }
 }
 
-/// The pairs `(i, j)` where `a[i]` and `b[j]` hold an address in common.
-/// Both lists are swept sorted by start, so long lists stay cheap.
-pub fn overlapping_pairs(a: &[AddressValue], b: &[AddressValue]) -> Vec<(usize, usize)> {
+/// Calls `each(i, j)` for the pairs where `a[i]` and `b[j]` hold an address
+/// in common, until it breaks. Both lists are swept sorted by start, so long
+/// lists stay cheap, and no pair is kept.
+pub fn overlapping_pairs(
+    a: &[AddressValue],
+    b: &[AddressValue],
+    mut each: impl FnMut(usize, usize) -> ControlFlow<()>,
+) {
     let sorted = |values: &[AddressValue]| {
         let mut spans: Vec<(Span, usize)> = values
             .iter()
@@ -267,7 +273,6 @@ pub fn overlapping_pairs(a: &[AddressValue], b: &[AddressValue]) -> Vec<(usize, 
         spans
     };
     let (sa, sb) = (sorted(a), sorted(b));
-    let mut pairs = Vec::new();
     // Each span of one list is checked against the spans of the other that
     // start before it ends; `from` skips those that ended before it starts.
     let mut from = 0;
@@ -279,12 +284,11 @@ pub fn overlapping_pairs(a: &[AddressValue], b: &[AddressValue]) -> Vec<(usize, 
             if (y.v4, y.low) > (x.v4, x.high) {
                 break;
             }
-            if x.intersects(y) {
-                pairs.push((*i, *j));
+            if x.intersects(y) && each(*i, *j).is_break() {
+                return;
             }
         }
     }
-    pairs
 }
 
 #[cfg(test)]

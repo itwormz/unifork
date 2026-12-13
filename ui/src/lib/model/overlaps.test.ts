@@ -22,6 +22,20 @@ test("overlap_plan_line_says_here_or_there", () => {
   expect(planLine(m, o, 3)).toContain("вероятно, пойдёт туда, через Рабочий");
 });
 
+test("the_winner_goes_through_an_exit_it_lists_now", () => {
+  const m = overlapping();
+  // The rule was last written on another exit; the draft lists only «Рабочий».
+  m.destinations[0].active_exit = "vpn2";
+  expect(goesLine(m, m.overlaps[0])).toContain("→ Рабочий");
+});
+
+test("a_device_in_a_rule_for_all_devices_is_caught_through_all", () => {
+  const m = overlapping();
+  m.groups.push({ applied: { id: 10, name: "Все", members: "All" }, draft: null });
+  m.destinations[0].applied!.groups = [9, 10];
+  expect(whoLine(m, m.overlaps[0], 1)).toBe("Laptop — здесь через «все устройства», там через сеть LAN");
+});
+
 test("equal_rules_are_not_forecast", () => {
   const m = overlapping({ who: [{ network: "lan" }], winner: null, why: null });
   const [o] = m.overlaps;

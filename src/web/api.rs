@@ -428,7 +428,7 @@ async fn model<D: RouterDriver, F: Fetcher>(State(app): AppState<D, F>) -> ApiRe
         networks: &state.networks,
         clients: &state.clients,
         capabilities: app.core().driver().capabilities(),
-        overlaps: overlap::of_effective(&model, &state.clients),
+        overlaps: overlap::of_effective(&model, &state),
         pending,
         persistent: app.core().persistent(),
     };
