@@ -144,6 +144,8 @@ pub struct Overlap {
     pub everything: bool,
     /// The rule that likely wins; `None` when the router decides.
     pub winner: Option<DestinationId>,
+    /// The exit the winner's rule sends the traffic to, as forecast.
+    pub winner_exit: Option<ExitId>,
     /// Why the winner wins, or why there is none: `Split`, or `None` when
     /// the rules are equally specific for someone.
     pub why: Option<Why>,
@@ -458,6 +460,8 @@ impl Rule<'_> {
         }
         let what = a.shared_targets(b)?;
         let (winner, why) = forecast(a, b, &who, network_of);
+        let side_of = |id: DestinationId| if id == da.id { a.side } else { b.side };
+        let winner_exit = winner.map(|id| side_of(id).exit.clone());
         Some(Overlap {
             a: da.id,
             b: db.id,
@@ -466,6 +470,7 @@ impl Rule<'_> {
             addresses: what.addresses,
             everything: what.everything,
             winner,
+            winner_exit,
             why,
         })
     }
@@ -1340,6 +1345,7 @@ mod tests {
         assert_eq!(o.domains, ["video.example.com"]);
         assert!(o.addresses.is_empty());
         assert_eq!(o.winner, Some(DestinationId(2)));
+        assert_eq!(o.winner_exit, Some(ExitId("wan".into())));
         assert_eq!(o.why, Some(Why::DeviceOverNetwork));
     }
 

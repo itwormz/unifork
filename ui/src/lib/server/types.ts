@@ -215,6 +215,8 @@ export interface Overlap {
   everything: boolean;
   /** The rule that likely wins; `null` when the router decides. */
   winner: number | null;
+  /** The exit the winner's rule sends the traffic to, as forecast. */
+  winner_exit: string | null;
   /** Why the winner wins, or why there is none: `split`, or `null` when the rules are equally specific for someone. */
   why: OverlapWhy | null;
 }

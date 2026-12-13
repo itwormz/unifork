@@ -3,7 +3,7 @@
 
 import { t, type Key } from "../i18n";
 import type { Destination, Model, Overlap, OverlapWho } from "../server/types";
-import { carrier, current, exitTitle } from "./model";
+import { current, exitTitle } from "./model";
 
 /** How many shared people or targets a line names before "and N more". */
 const NAMED = 3;
@@ -21,12 +21,10 @@ function destination(m: Model, id: number): Destination | null {
 
 export const destinationTitle = (m: Model, id: number): string => destination(m, id)?.name ?? t("common.number", { id });
 
-/** The exit a destination's traffic takes, of the exits it lists (the draft over the applied ones). */
-function exitName(m: Model, id: number): string {
-  const entry = m.destinations.find((e) => current(e)?.id === id);
-  const exitId = entry ? carrier(m, entry) : null;
-  const exit = m.exits.find((e) => e.id === exitId);
-  return exit ? exitTitle(exit) : (exitId ?? "—");
+/** The exit the winner's traffic takes, as the server forecast it. */
+function exitName(m: Model, o: Overlap): string {
+  const exit = m.exits.find((e) => e.id === o.winner_exit);
+  return exit ? exitTitle(exit) : (o.winner_exit ?? "—");
 }
 
 function networkName(m: Model, id: string): string {
@@ -89,7 +87,7 @@ export function goesLine(m: Model, o: Overlap): string {
   if (o.winner === null || o.why === null) {
     return `${t("overlap.unknown")}: ${t(o.why === "split" ? "overlap.unknownSplit" : "overlap.unknownWhy")}`;
   }
-  const winner = t("overlap.winner", { name: destinationTitle(m, o.winner), exit: exitName(m, o.winner) });
+  const winner = t("overlap.winner", { name: destinationTitle(m, o.winner), exit: exitName(m, o) });
   return `${winner}: ${t(`overlap.why.${o.why}` as Key)}`;
 }
 
@@ -99,7 +97,7 @@ export function planLine(m: Model, o: Overlap, id: number): string {
     name: destinationTitle(m, otherOf(o, id)),
     who: named(o.who.map((w) => whoName(m, w, true))),
     what: whatLine(o),
-    exit: o.winner === null ? "" : exitName(m, o.winner),
+    exit: o.winner === null ? "" : exitName(m, o),
   };
   if (o.winner === null) return t("overlap.plan.unknown", values);
   return t(o.winner === id ? "overlap.plan.here" : "overlap.plan.there", values);

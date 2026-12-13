@@ -19,6 +19,7 @@ export function overlapping(change: Partial<Overlap> = {}): Model {
       addresses: [],
       everything: false,
       winner: 1,
+      winner_exit: "vpn1",
       why: "device_over_network",
       ...change,
     },

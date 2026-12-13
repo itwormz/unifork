@@ -22,11 +22,12 @@ test("overlap_plan_line_says_here_or_there", () => {
   expect(planLine(m, o, 3)).toContain("вероятно, пойдёт туда, через Рабочий");
 });
 
-test("the_winner_goes_through_an_exit_it_lists_now", () => {
-  const m = overlapping();
-  // The rule was last written on another exit; the draft lists only «Рабочий».
-  m.destinations[0].active_exit = "vpn2";
-  expect(goesLine(m, m.overlaps[0])).toContain("→ Рабочий");
+test("the_winner_goes_through_the_exit_the_server_forecast", () => {
+  const m = overlapping({ winner_exit: "vpn2" });
+  // The destination lists «Рабочий» and was last written there: the forecast still says Backup.
+  m.destinations[0].active_exit = "vpn1";
+  expect(goesLine(m, m.overlaps[0])).toContain("→ Backup");
+  expect(planLine(m, m.overlaps[0], 1)).toContain("через Backup");
 });
 
 test("a_device_in_a_rule_for_all_devices_is_caught_through_all", () => {
