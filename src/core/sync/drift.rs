@@ -17,7 +17,7 @@ use crate::{
     core::{
         CoreError, ItemResult, Service,
         events::{self, kind},
-        import::{import_new_rules, rule_name},
+        import::{import_new_rules, joinable_groups, rule_name},
         ipcheck::CHECK_RULE,
         plan::{
             DestinationEntry, EffectiveModel, hand_edit, normalized, rule_names, sources_of,
@@ -275,7 +275,12 @@ fn new_rules(model: &EffectiveModel, state: &RouterState) -> Vec<RouterRule> {
         .values()
         .filter_map(|e| e.rule_id.as_ref())
         .collect();
-    let planned: BTreeSet<String> = rule_names(model).into_values().collect();
+    // A destination already linked takes no other rule by its name.
+    let planned: BTreeSet<String> = rule_names(model)
+        .into_iter()
+        .filter(|(id, _)| model.destinations[id].rule_id.is_none())
+        .map(|(_, name)| name)
+        .collect();
     state
         .rules
         .iter()
@@ -487,12 +492,11 @@ fn group_for(
             return Ok(id);
         }
     }
-    if let Some((&id, _)) = model
-        .groups
-        .iter()
-        .find(|(_, g)| g.applied.as_ref().is_some_and(|g| g.members == *sources))
+    if let Some(group) = joinable_groups(repo)?
+        .into_iter()
+        .find(|g| g.members == *sources)
     {
-        return Ok(id);
+        return Ok(group.id);
     }
     let taken = model
         .groups
@@ -1021,6 +1025,120 @@ mod tests {
         assert_eq!(model.groups.len(), 1);
         assert!(service.plan(NOW).await.unwrap().is_empty());
         assert_eq!(kinds(&service).await.last().unwrap(), kind::RULE_NEW);
+    }
+
+    /// The applied destinations named `name`.
+    async fn named(service: &TestService, name: &str) -> Vec<Destination> {
+        model(service)
+            .await
+            .destinations
+            .values()
+            .filter_map(|e| e.stored.applied.clone())
+            .filter(|d| d.name == name)
+            .collect()
+    }
+
+    /// A rule made on the router from `d`'s rule, with `edit` on top.
+    async fn made_from(
+        service: &TestService,
+        d: DestinationId,
+        edit: impl FnOnce(&mut RouterRule),
+    ) {
+        let mut made = rule_of(service, d).await;
+        made.id = None;
+        edit(&mut made);
+        service.driver().create_rule(&made).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_rule_of_unknown_sources_is_imported_once() {
+        let service = service();
+        let d = fixed(&service).await;
+        made_from(&service, d, |r| {
+            r.name = "Unknown sources".into();
+            r.sources = Members::Some {
+                networks: Default::default(),
+                devices: Default::default(),
+            };
+        })
+        .await;
+
+        look(&service, NOW).await;
+        look(&service, NOW + 10).await;
+
+        let found = named(&service, "Unknown sources").await;
+        assert_eq!(found.len(), 1);
+        assert!(found[0].read_only.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_rule_named_like_a_linked_destination_is_imported() {
+        let service = service();
+        let d = fixed(&service).await;
+        let name = rule_of(&service, d).await.name;
+        made_from(&service, d, |r| r.exit = ExitId("wan".into())).await;
+
+        look(&service, NOW).await;
+
+        let model = model(&service).await;
+        assert_eq!(
+            model.destinations.len(),
+            2,
+            "the second rule is a destination too"
+        );
+        assert_eq!(rule_of(&service, d).await.name, name);
+        assert_eq!(kinds(&service).await.last().unwrap(), kind::RULE_NEW);
+    }
+
+    /// A read-only rule of the guest network, imported into a group of its own.
+    async fn read_only_guests(service: &TestService, d: DestinationId) -> GroupId {
+        made_from(service, d, |r| {
+            r.name = "Region".into();
+            r.sources = members(&["guest"]);
+            r.target = RuleTarget::Unsupported {
+                summary: "region".into(),
+            };
+        })
+        .await;
+        look(service, NOW).await;
+        let region = named(service, "Region").await.remove(0);
+        assert!(region.read_only.is_some());
+        *region.groups.iter().next().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_new_rule_does_not_join_a_read_only_rules_group() {
+        let service = service();
+        let d = fixed(&service).await;
+        let held = read_only_guests(&service, d).await;
+        made_from(&service, d, |r| {
+            r.name = "Guests".into();
+            r.sources = members(&["guest"]);
+        })
+        .await;
+
+        look(&service, NOW + 10).await;
+
+        let guests = named(&service, "Guests").await.remove(0);
+        assert_eq!(guests.groups.len(), 1);
+        assert!(!guests.groups.contains(&held));
+    }
+
+    #[tokio::test]
+    async fn new_sources_do_not_move_a_destination_into_a_read_only_rules_group() {
+        let service = service();
+        let d = fixed(&service).await;
+        let held = read_only_guests(&service, d).await;
+        let rule = rule_id(&service, d).await;
+        service
+            .driver()
+            .external_edit(&rule, |r| r.sources = members(&["guest"]));
+
+        look(&service, NOW + 10).await;
+
+        let groups = applied(&service, d).await.groups;
+        assert_eq!(groups.len(), 1);
+        assert!(!groups.contains(&held));
     }
 
     #[tokio::test]
