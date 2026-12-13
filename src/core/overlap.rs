@@ -92,6 +92,11 @@ pub enum Why {
     AddressOverDomain,
     AddressOverEverything,
     DomainOverEverything,
+    /// The same rule wins for each of the people, by more than one of the
+    /// reasons above.
+    Mixed,
+    /// Without a winner: each rule wins for some of the people.
+    Split,
 }
 
 impl Why {
@@ -103,6 +108,8 @@ impl Why {
             Why::AddressOverDomain => "address_over_domain",
             Why::AddressOverEverything => "address_over_everything",
             Why::DomainOverEverything => "domain_over_everything",
+            Why::Mixed => "mixed",
+            Why::Split => "split",
         }
     }
 }
@@ -118,8 +125,10 @@ pub struct Overlap {
     pub addresses: Vec<String>,
     /// Both rules catch all traffic.
     pub everything: bool,
-    /// The rule that likely wins; `None` when they are equal.
+    /// The rule that likely wins; `None` when the router decides.
     pub winner: Option<DestinationId>,
+    /// Why the winner wins, or why there is none: `Split`, or `None` when
+    /// the rules are equally specific for someone.
     pub why: Option<Why>,
 }
 
@@ -573,14 +582,14 @@ fn shared_addresses(a: &[Cow<'_, AddressEntry>], b: &[Cow<'_, AddressEntry>]) ->
     })
 }
 
-/// The likely winner for every one of `who`, when they agree.
+/// The likely winner for every one of `who`, when they agree, and why.
 fn forecast(
     a: &Rule<'_>,
     b: &Rule<'_>,
     who: &[Who],
     network_of: &BTreeMap<&Mac, &NetworkId>,
 ) -> (Option<DestinationId>, Option<Why>) {
-    let mut agreed: Option<(DestinationId, Why)> = None;
+    let mut picks = Vec::new();
     for one in who {
         let ranks = |rule: &Rule<'_>| (rule.source_rank(one, network_of), rule.target_rank());
         let (ra, rb) = (ranks(a), ranks(b));
@@ -602,14 +611,16 @@ fn forecast(
                 _ => Why::DomainOverEverything,
             }
         };
-        let id = winner.side.destination.id;
-        match agreed {
-            None => agreed = Some((id, why)),
-            Some((seen, _)) if seen != id => return (None, None),
-            Some(_) => {}
-        }
+        picks.push((winner.side.destination.id, why));
     }
-    agreed.map_or((None, None), |(id, why)| (Some(id), Some(why)))
+    let Some(&(id, why)) = picks.first() else {
+        return (None, None);
+    };
+    if picks.iter().any(|&(other, _)| other != id) {
+        return (None, Some(Why::Split));
+    }
+    let mixed = picks.iter().any(|&(_, other)| other != why);
+    (Some(id), Some(if mixed { Why::Mixed } else { why }))
 }
 
 #[cfg(test)]
@@ -1134,11 +1145,19 @@ mod tests {
         let split = rules(true);
         assert_eq!(split.len(), 1);
         assert_eq!(split[0].who.len(), 2, "{:?}", split[0].who);
-        assert_eq!((split[0].winner, split[0].why), (None, None));
+        assert_eq!(
+            (split[0].winner, split[0].why),
+            (None, Some(Why::Split)),
+            "each wins for one of them, not equally specific"
+        );
 
         let agreed = rules(false);
         assert_eq!(agreed[0].who.len(), 2, "{:?}", agreed[0].who);
-        assert_eq!(agreed[0].winner, Some(DestinationId(1)));
+        assert_eq!(
+            (agreed[0].winner, agreed[0].why),
+            (Some(DestinationId(1)), Some(Why::Mixed)),
+            "a device rule for the MacBook, an address rule for the guests"
+        );
     }
 
     #[test]

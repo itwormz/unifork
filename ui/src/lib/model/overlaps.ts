@@ -84,9 +84,11 @@ export function whatLine(o: Overlap): string {
   return o.everything ? t("overlap.everything") : named([...o.domains, ...o.addresses]);
 }
 
-/** Where the shared traffic likely goes, and why; or that the router decides. */
+/** Where the shared traffic likely goes, and why; or that the router decides, and why. */
 export function goesLine(m: Model, o: Overlap): string {
-  if (o.winner === null || o.why === null) return `${t("overlap.unknown")}: ${t("overlap.unknownWhy")}`;
+  if (o.winner === null || o.why === null) {
+    return `${t("overlap.unknown")}: ${t(o.why === "split" ? "overlap.unknownSplit" : "overlap.unknownWhy")}`;
+  }
   const winner = t("overlap.winner", { name: destinationTitle(m, o.winner), exit: exitName(m, o.winner) });
   return `${winner}: ${t(`overlap.why.${o.why}` as Key)}`;
 }

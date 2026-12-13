@@ -213,8 +213,9 @@ export interface Overlap {
   addresses: string[];
   /** Both catch all traffic. */
   everything: boolean;
-  /** The rule that likely wins; `null` when they are equally specific. */
+  /** The rule that likely wins; `null` when the router decides. */
   winner: number | null;
+  /** Why the winner wins, or why there is none: `split`, or `null` when the rules are equally specific for someone. */
   why: OverlapWhy | null;
 }
 
@@ -224,7 +225,11 @@ export type OverlapWhy =
   | "network_over_all"
   | "address_over_domain"
   | "address_over_everything"
-  | "domain_over_everything";
+  | "domain_over_everything"
+  /** The same rule wins for each of them, by more than one of the reasons above. */
+  | "mixed"
+  /** Without a winner: each rule wins for some of them. */
+  | "split";
 
 export type PlanAction = "local" | "create" | "update" | "delete" | "link";
 

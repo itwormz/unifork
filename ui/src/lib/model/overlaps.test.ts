@@ -45,6 +45,18 @@ test("equal_rules_are_not_forecast", () => {
   expect(goesLine(m, o)).toBe("not known in advance: the rules are equally specific; the router picks, usually the one created first");
 });
 
+test("rules_that_each_win_for_some_are_not_called_equal", () => {
+  const m = overlapping({ who: [{ network: "lan" }, { device: "02:00:00:00:00:0a" }], winner: null, why: "split" });
+  lang.set("en");
+  expect(goesLine(m, m.overlaps[0])).toBe("not known in advance: each rule is the more specific one for some of them");
+});
+
+test("one_winner_by_several_reasons_says_so", () => {
+  const m = overlapping({ why: "mixed" });
+  lang.set("en");
+  expect(goesLine(m, m.overlaps[0])).toBe("\"Офис\" → Рабочий: it is the more specific rule for each of them");
+});
+
 test("overlap_lists_are_cut_after_three", () => {
   const m = overlapping({ domains: ["a.example", "b.example", "c.example", "d.example"], addresses: ["192.0.2.9"], everything: false });
   expect(whatLine(m.overlaps[0])).toBe("a.example, b.example, c.example и ещё 2");
