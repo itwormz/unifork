@@ -140,8 +140,9 @@ fn valid_domain(domain: &str) -> bool {
         })
 }
 
-/// Asks the name servers in turn until one answers. Servers that did not go
-/// last for the names after, in the order they had.
+/// Asks the name servers in turn until one answers, for the IPv4 and the
+/// IPv6 records apart: one server may answer one and fail the other. Servers
+/// that answered neither go last for the names after, in the order they had.
 async fn lookup_domain(
     resolvers: &mut [TokioResolver],
     domain: &str,
@@ -151,14 +152,72 @@ async fn lookup_domain(
         return Err(FetchError::Refused(format!("invalid name: {domain}")));
     }
     let fqdn = format!("{name}.");
+    let (ipv4, ipv6) = tokio::join!(
+        in_turn(resolvers, &fqdn, Family::V4),
+        in_turn(resolvers, &fqdn, Family::V6),
+    );
+    let (ipv4, ipv6) = (ipv4?, ipv6?);
+    let first = ipv4.answered_by.min(ipv6.answered_by);
+    resolvers.rotate_left(first);
+    let mut addresses = ipv4.addresses;
+    addresses.extend(ipv6.addresses);
+    let ttl = match (ipv4.valid_until, ipv6.valid_until) {
+        (None, None) => NO_RECORDS_TTL,
+        (a, b) => {
+            let until = a.into_iter().chain(b).min().unwrap_or_else(Instant::now);
+            let left = until.saturating_duration_since(Instant::now()).as_secs();
+            u32::try_from(left).unwrap_or(u32::MAX)
+        }
+    };
+    Ok((addresses, ttl))
+}
+
+#[derive(Clone, Copy)]
+enum Family {
+    V4,
+    V6,
+}
+
+/// The records of one family, as a server gave them.
+struct Answer {
+    addresses: Vec<IpAddr>,
+    /// `None` when the name has no such records.
+    valid_until: Option<Instant>,
+    /// The place of the server that answered.
+    answered_by: usize,
+}
+
+/// Asks the servers in turn for the records of `family` until one answers.
+async fn in_turn(
+    resolvers: &[TokioResolver],
+    fqdn: &str,
+    family: Family,
+) -> Result<Answer, FetchError> {
     let mut last = NetError::NoConnections;
     for (tried, resolver) in resolvers.iter().enumerate() {
-        match lookup_on(resolver, &fqdn).await {
-            Err(error) if unanswered(&error) => last = error,
-            result => {
-                resolvers.rotate_left(tried);
-                return result.map_err(|error| dns_error(&error));
+        let lookup = match family {
+            Family::V4 => resolver
+                .ipv4_lookup(fqdn)
+                .await
+                .map(|l| (l.valid_until(), l.answers().to_vec())),
+            Family::V6 => resolver
+                .ipv6_lookup(fqdn)
+                .await
+                .map(|l| (l.valid_until(), l.answers().to_vec())),
+        };
+        let answer = |addresses, valid_until| Answer {
+            addresses,
+            valid_until,
+            answered_by: tried,
+        };
+        match lookup {
+            Ok((until, records)) => {
+                let addresses = records.iter().filter_map(|r| r.data.ip_addr()).collect();
+                return Ok(answer(addresses, Some(until)));
             }
+            Err(error) if no_address_records(&error) => return Ok(answer(Vec::new(), None)),
+            Err(error) if unanswered(&error) => last = error,
+            Err(error) => return Err(dns_error(&error)),
         }
     }
     Err(dns_error(&last))
@@ -171,38 +230,6 @@ fn unanswered(error: &NetError) -> bool {
             error,
             NetError::Timeout | NetError::Dns(DnsError::ResponseCode(ResponseCode::ServFail))
         )
-}
-
-async fn lookup_on(resolver: &TokioResolver, fqdn: &str) -> Result<(Vec<IpAddr>, u32), NetError> {
-    let (ipv4, ipv6) = tokio::join!(resolver.ipv4_lookup(fqdn), resolver.ipv6_lookup(fqdn));
-    let mut addresses = Vec::new();
-    let mut ttl: Option<u64> = None;
-    let mut note = |valid_until: Instant| {
-        let left = valid_until
-            .saturating_duration_since(Instant::now())
-            .as_secs();
-        ttl = Some(ttl.map_or(left, |known| known.min(left)));
-    };
-    match ipv4 {
-        Ok(lookup) => {
-            note(lookup.valid_until());
-            addresses.extend(lookup.answers().iter().filter_map(|r| r.data.ip_addr()));
-        }
-        Err(error) if no_address_records(&error) => {}
-        Err(error) => return Err(error),
-    }
-    match ipv6 {
-        Ok(lookup) => {
-            note(lookup.valid_until());
-            addresses.extend(lookup.answers().iter().filter_map(|r| r.data.ip_addr()));
-        }
-        Err(error) if no_address_records(&error) => {}
-        Err(error) => return Err(error),
-    }
-    let ttl = ttl.map_or(NO_RECORDS_TTL, |seconds| {
-        u32::try_from(seconds).unwrap_or(u32::MAX)
-    });
-    Ok((addresses, ttl))
 }
 
 fn dns_error(error: &NetError) -> FetchError {
@@ -404,8 +431,13 @@ mod tests {
 
     use hickory_resolver::proto::{
         op::Message,
-        rr::{RData, Record, RecordType, rdata::A},
+        rr::{
+            RData, Record, RecordType,
+            rdata::{A, AAAA},
+        },
     };
+    use std::net::Ipv6Addr;
+
     use tokio::net::UdpSocket;
 
     use super::*;
@@ -456,6 +488,58 @@ mod tests {
             }
         });
         (config, queries)
+    }
+
+    /// A name server on a local port that answers A queries with `a` and
+    /// AAAA queries with `aaaa`, and fails the queries it has no answer for.
+    async fn half(a: Option<Ipv4Addr>, aaaa: Option<Ipv6Addr>) -> NameServerConfig {
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let config = udp_server(socket.local_addr().unwrap());
+        tokio::spawn(async move {
+            let mut buffer = [0; 512];
+            loop {
+                let (len, from) = socket.recv_from(&mut buffer).await.unwrap();
+                let query = Message::from_vec(&buffer[..len]).unwrap();
+                let mut response = query.clone().into_response();
+                response.metadata.recursion_available = true;
+                for asked in &query.queries {
+                    let data = match asked.query_type() {
+                        RecordType::A => a.map(|ip| RData::A(A(ip))),
+                        RecordType::AAAA => aaaa.map(|ip| RData::AAAA(AAAA(ip))),
+                        _ => None,
+                    };
+                    match data {
+                        Some(data) => {
+                            response.add_answer(Record::from_rdata(
+                                asked.name().clone(),
+                                300,
+                                data,
+                            ));
+                        }
+                        None => response.metadata.response_code = ResponseCode::ServFail,
+                    }
+                }
+                let bytes = response.to_vec().unwrap();
+                socket.send_to(&bytes, from).await.unwrap();
+            }
+        });
+        config
+    }
+
+    #[tokio::test]
+    async fn each_family_takes_the_server_that_answers_it() {
+        let v4 = Ipv4Addr::new(192, 0, 2, 1);
+        let v6: Ipv6Addr = "2001:db8::1".parse().unwrap();
+        let only_v4 = half(Some(v4), None).await;
+        let only_v6 = half(None, Some(v6)).await;
+        let timeout = Duration::from_millis(200);
+        let mut resolvers = resolvers(vec![only_v4, only_v6], timeout).unwrap();
+
+        let (addresses, _) = lookup_domain(&mut resolvers, "a.example.com")
+            .await
+            .unwrap();
+
+        assert_eq!(addresses, [IpAddr::from(v4), IpAddr::from(v6)]);
     }
 
     #[tokio::test]
