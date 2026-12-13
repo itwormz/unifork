@@ -5,6 +5,7 @@
 //! address before a domain before all traffic. Equal rules get no forecast.
 
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     ops::ControlFlow,
 };
@@ -17,11 +18,11 @@ use super::{
     plan::{DestinationEntry, EffectiveModel, desired_exit},
 };
 use crate::{
-    driver::{RouterClient, RouterDriver, RouterRule, RouterState},
+    driver::{RouterClient, RouterDriver, RouterRule, RouterState, RuleTarget},
     fetch::Fetcher,
     model::{
-        AddressEntry, Destination, DestinationId, DestinationKind, ExitId, Group, GroupId, Level,
-        Mac, Members, NetworkId, Origin, Resolution, Timestamp, overlapping_pairs,
+        AddressEntry, AddressValue, Destination, DestinationId, DestinationKind, ExitId, Group,
+        GroupId, Level, Mac, Members, NetworkId, Origin, Resolution, Timestamp, overlapping_pairs,
     },
 };
 
@@ -33,7 +34,7 @@ pub struct Side<'a> {
     pub destination: &'a Destination,
     /// What the rule holds: the typed addresses, and a tracked list's
     /// resolved ones.
-    pub addresses: Vec<&'a AddressEntry>,
+    pub addresses: Vec<Cow<'a, AddressEntry>>,
     /// The one exit of the list the rule sends its traffic to.
     pub exit: ExitId,
 }
@@ -56,6 +57,7 @@ impl<'a> Side<'a> {
             _ => manual
                 .iter()
                 .chain(tracked.into_iter().flat_map(|r| &r.entries))
+                .map(Cow::Borrowed)
                 .collect(),
         };
         Some(Side {
@@ -159,10 +161,45 @@ pub fn of_applied(model: &EffectiveModel, state: &RouterState) -> Vec<Overlap> {
                 .or_else(|| entry.active_exit.clone())
                 .or_else(|| desired_exit(destination, None, state));
             let synced = entry.synced.as_ref();
-            Side::of(destination, &entry.applied_addresses, synced, exit)
+            let mut side = Side::of(destination, &entry.applied_addresses, synced, exit)?;
+            // The router's list counts, a hand edit included; what is stored
+            // only names its addresses.
+            if let Some(RuleTarget::Addresses { values, .. }) =
+                live_rule(state, entry).map(|rule| &rule.target)
+                && !side.addresses.is_empty()
+            {
+                side.addresses = held(values, &side.addresses);
+            }
+            Some(side)
         })
         .collect();
     find(&sides, &groups, &state.clients)
+}
+
+/// `values` as entries: the known one of each, else a bare address.
+fn held<'a>(
+    values: &[AddressValue],
+    known: &[Cow<'a, AddressEntry>],
+) -> Vec<Cow<'a, AddressEntry>> {
+    values
+        .iter()
+        .map(|value| {
+            known
+                .iter()
+                .find(|e| e.value == *value)
+                .cloned()
+                .unwrap_or_else(|| {
+                    Cow::Owned(AddressEntry {
+                        value: value.clone(),
+                        origin: Origin::Imported,
+                        comment: String::new(),
+                        first_seen: 0,
+                        last_confirmed: 0,
+                        watch_domain: None,
+                    })
+                })
+        })
+        .collect()
 }
 
 impl<D: RouterDriver, F: Fetcher> Service<D, F> {
@@ -484,7 +521,10 @@ fn domain_of(entry: &AddressEntry) -> Option<&str> {
     }
 }
 
-fn domains_against_addresses(domains: &[String], addresses: &[&AddressEntry]) -> Option<Shared> {
+fn domains_against_addresses(
+    domains: &[String],
+    addresses: &[Cow<'_, AddressEntry>],
+) -> Option<Shared> {
     let names: Vec<String> = addresses
         .iter()
         .filter_map(|e| domain_of(e))
@@ -499,15 +539,16 @@ fn domains_against_addresses(domains: &[String], addresses: &[&AddressEntry]) ->
 
 /// Addresses held by both, named by their domain where they have one: an
 /// address that meets a domain's address is the domain's, not repeated alone.
-fn shared_addresses(a: &[&AddressEntry], b: &[&AddressEntry]) -> Option<Shared> {
-    let values =
-        |entries: &[&AddressEntry]| entries.iter().map(|e| e.value.clone()).collect::<Vec<_>>();
+fn shared_addresses(a: &[Cow<'_, AddressEntry>], b: &[Cow<'_, AddressEntry>]) -> Option<Shared> {
+    let values = |entries: &[Cow<'_, AddressEntry>]| {
+        entries.iter().map(|e| e.value.clone()).collect::<Vec<_>>()
+    };
     let mut domains = BTreeSet::new();
     let mut addresses = BTreeSet::new();
     let mut met = false;
     overlapping_pairs(&values(a), &values(b), |i, j| {
         met = true;
-        let pair = [a[i], b[j]];
+        let pair = [&*a[i], &*b[j]];
         let named: Vec<&str> = pair.iter().filter_map(|e| domain_of(e)).collect();
         if named.is_empty() {
             for e in pair {
@@ -647,7 +688,7 @@ mod tests {
             .iter()
             .map(|(destination, addresses)| Side {
                 destination,
-                addresses: addresses.iter().collect(),
+                addresses: addresses.iter().map(Cow::Borrowed).collect(),
                 exit: destination.exits[0].clone(),
             })
             .collect();
@@ -931,6 +972,45 @@ mod tests {
                 assert_eq!(overlaps.len(), 1);
                 assert_eq!(overlaps[0].domains, ["video.example.com"]);
             }
+        }
+
+        #[test]
+        fn the_journal_judges_a_hand_edited_rule_by_the_routers_list() {
+            let model = model_of(vec![
+                entry(
+                    destination(1, DestinationKind::Domains, 1, "wg"),
+                    &["203.0.113.1"],
+                    Some("r1"),
+                ),
+                entry(
+                    destination(2, DestinationKind::Domains, 2, "wan"),
+                    &["203.0.113.1"],
+                    Some("r2"),
+                ),
+            ]);
+            let on = |id, exit, address: &str| RouterRule {
+                target: RuleTarget::Addresses {
+                    values: vec![AddressValue::parse(address).unwrap()],
+                    ports: Ports::default(),
+                },
+                ..live(id, exit)
+            };
+            // The first rule's address was changed on the router by hand.
+            let edited = state(vec![
+                on("r1", "wg", "203.0.113.2"),
+                on("r2", "wan", "203.0.113.1"),
+            ]);
+            assert_eq!(of_applied(&model, &edited), []);
+            let both = state(vec![
+                on("r1", "wg", "203.0.113.1"),
+                on("r2", "wan", "203.0.113.1"),
+            ]);
+            let overlaps = of_applied(&model, &both);
+            assert_eq!(
+                overlaps[0].domains,
+                ["video.example.com"],
+                "named by what is stored"
+            );
         }
 
         #[test]
