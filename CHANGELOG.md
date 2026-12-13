@@ -19,6 +19,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - The gateway settings are named after the controller: `UNIFORK_URL` is now `UNIFORK_CONTROLLER_URL`, `UNIFORK_TOKEN` is `UNIFORK_CONTROLLER_API_KEY` and `UNIFORK_CA_FILE` is `UNIFORK_CONTROLLER_CA_FILE`. The old names still work and log a warning.
 - The UniFork device in router settings is picked in one field that filters the list as you type, by name, IP or MAC.
 - Dependencies are updated to their latest compatible releases, among them the DNS resolver (hickory 0.26), the Svelte and Vite toolchain and the Docker base images.
+- TLS, hashes and randomness come from aws-lc-rs instead of ring, and connections offer the post-quantum key exchange X25519MLKEM768 first; servers without it fall back to X25519.
 
 ### Fixed
 

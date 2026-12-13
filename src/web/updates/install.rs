@@ -212,7 +212,7 @@ fn append_bounded(bytes: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<(),
 }
 
 fn archive_digest(archive: &[u8]) -> String {
-    let digest = ring::digest::digest(&ring::digest::SHA256, archive);
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, archive);
     let mut hex = String::with_capacity(64);
     for byte in digest.as_ref() {
         write!(hex, "{byte:02x}").expect("writing to a String");

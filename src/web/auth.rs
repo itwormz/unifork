@@ -81,7 +81,7 @@ impl Auth {
         Auth::new(&user, &password_hash, &session_key(data_dir)?, secure)
     }
 
-    pub(super) fn settings_import_key(&self) -> ring::hmac::Key {
+    pub(super) fn settings_import_key(&self) -> aws_lc_rs::hmac::Key {
         self.sessions.settings_import_key()
     }
 
@@ -147,7 +147,7 @@ fn hash(password: &str) -> Result<String, Error> {
         return Err("the admin password must be at least 12 bytes".into());
     }
     let mut salt = [0; 16];
-    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut salt)
+    aws_lc_rs::rand::SecureRandom::fill(&aws_lc_rs::rand::SystemRandom::new(), &mut salt)
         .map_err(|_| "no system randomness")?;
     let salt = SaltString::encode_b64(&salt)?;
     Ok(Argon2::default()
@@ -162,7 +162,7 @@ const SESSION_KEY_FILE: &str = "session.key";
 fn session_key(data_dir: &Path) -> Result<String, Error> {
     let path = data_dir.join(SESSION_KEY_FILE);
     let mut bytes = [0; 32];
-    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes)
+    aws_lc_rs::rand::SecureRandom::fill(&aws_lc_rs::rand::SystemRandom::new(), &mut bytes)
         .map_err(|_| "no system randomness")?;
     let fresh: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
     match super::listen::write_private(&path, fresh.as_bytes()) {
