@@ -280,44 +280,91 @@ pub fn shared(a: &AddressValue, b: &AddressValue) -> Option<AddressValue> {
 }
 
 /// Calls `each(i, j)` for the pairs where `a[i]` and `b[j]` hold an address
-/// in common, until it breaks. Both lists are swept sorted by start, so long
-/// lists stay cheap, and no pair is kept.
+/// in common, until it breaks. One sweep over both lists by start keeps the
+/// spans of each that are still open: a span starting meets every open one
+/// of the other list, and spans that ended are dropped, so the work goes
+/// with the pairs found, not with what a broad span keeps in reach.
 pub fn overlapping_pairs(
     a: &[AddressValue],
     b: &[AddressValue],
     mut each: impl FnMut(usize, usize) -> ControlFlow<()>,
 ) {
-    let sorted = |values: &[AddressValue]| {
-        let mut spans: Vec<(Span, usize)> = values
+    let spans = |values: &[AddressValue], from_a: bool| {
+        values
             .iter()
             .enumerate()
-            .filter_map(|(i, value)| Some((Span::of(value)?, i)))
-            .collect();
-        spans.sort_by_key(|(span, _)| (span.v4, span.low));
-        spans
+            .filter_map(|(i, value)| Some((Span::of(value)?, i, from_a)))
+            .collect::<Vec<_>>()
     };
-    let (sa, sb) = (sorted(a), sorted(b));
-    // Each span of one list is checked against the spans of the other that
-    // start before it ends; `from` skips those that ended before it starts.
-    let mut from = 0;
-    for (x, i) in &sa {
-        while from < sb.len() && (sb[from].0.v4, sb[from].0.high) < (x.v4, x.low) {
-            from += 1;
-        }
-        for (y, j) in &sb[from..] {
-            if (y.v4, y.low) > (x.v4, x.high) {
-                break;
-            }
-            if x.intersects(y) && each(*i, *j).is_break() {
+    let mut starts = spans(a, true);
+    starts.extend(spans(b, false));
+    starts.sort_by_key(|(span, ..)| (span.v4, span.low));
+    // The spans of each list that started, with their place in it.
+    let (mut open_a, mut open_b) = (Vec::<(Span, usize)>::new(), Vec::<(Span, usize)>::new());
+    for (span, index, from_a) in starts {
+        let start = (span.v4, span.low);
+        let (own, other) = match from_a {
+            true => (&mut open_a, &mut open_b),
+            false => (&mut open_b, &mut open_a),
+        };
+        // An open span of the other list started no later than this one;
+        // one that has not ended by its start holds that start too.
+        other.retain(|(open, _)| (open.v4, open.high) >= start);
+        for (_, other_index) in other.iter() {
+            let (i, j) = match from_a {
+                true => (index, *other_index),
+                false => (*other_index, index),
+            };
+            if each(i, j).is_break() {
                 return;
             }
         }
+        own.push((span, index));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pairs_are_the_addresses_held_in_common() {
+        let values = |texts: &[&str]| -> Vec<AddressValue> {
+            texts
+                .iter()
+                .map(|t| AddressValue::parse(t).unwrap())
+                .collect()
+        };
+        let pairs = |a: &[&str], b: &[&str]| {
+            let mut found = Vec::new();
+            overlapping_pairs(&values(a), &values(b), |i, j| {
+                found.push((i, j));
+                ControlFlow::Continue(())
+            });
+            found.sort();
+            found
+        };
+        // A broad span of one list and hosts of both.
+        let a = ["10.128.0.1", "10.0.0.2", "192.0.2.1", "2001:db8::1"];
+        let b = ["10.0.0.0/8", "10.0.0.1", "10.0.0.2", "2001:db8::/32"];
+        assert_eq!(pairs(&a, &b), [(0, 0), (1, 0), (1, 2), (3, 3)]);
+        assert_eq!(
+            pairs(&b, &a),
+            [(0, 0), (0, 1), (2, 1), (3, 3)],
+            "either way round"
+        );
+        assert_eq!(
+            pairs(&["10.0.0.1-10.0.0.9"], &["10.0.0.9", "10.0.0.10"]),
+            [(0, 0)]
+        );
+
+        let mut calls = 0;
+        overlapping_pairs(&values(&a), &values(&b), |_, _| {
+            calls += 1;
+            ControlFlow::Break(())
+        });
+        assert_eq!(calls, 1, "a break stops the sweep");
+    }
 
     #[test]
     fn what_two_addresses_share() {
