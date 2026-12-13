@@ -378,6 +378,12 @@ mod tests {
         let (groups, destinations, addresses) = snapshot(&store).await;
         let names: Vec<_> = groups.iter().map(|g| g.name.as_str()).collect();
         assert_eq!(names, ["Group 1", "Group 2", "All devices"]);
+        let suggested = store.read(|r| r.setting("rename_suggested")).await.unwrap();
+        assert_eq!(
+            suggested,
+            Some(serde_json::json!(true)),
+            "numbered groups ask for names"
+        );
         let nets =
             |ids: &[&str]| Members::some(ids.iter().map(|i| NetworkId((*i).into())), []).unwrap();
         assert_eq!(
@@ -579,6 +585,17 @@ mod tests {
         );
         assert_eq!(d[0].kind, DestinationKind::Addresses);
         assert!(addresses[0].1.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_import_with_no_numbered_group_suggests_no_rename() {
+        let mut only_all = state();
+        only_all.rules.retain(|r| r.sources == Members::All);
+        assert!(!only_all.rules.is_empty());
+        let store = Store::open_memory();
+        import_if_empty(&store, &only_all, 1000).await.unwrap();
+        let suggested = store.read(|r| r.setting("rename_suggested")).await.unwrap();
+        assert_eq!(suggested, None);
     }
 
     #[tokio::test]
