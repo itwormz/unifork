@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-13
+
 ### Added
 
 - UniFork follows rule changes made outside it, by hand or from another UniFork: an edited rule is adopted (a draft keeps only its own changes), a deleted rule turns its destination off, and a new rule is imported. Each change is written to the journal once.
@@ -55,3 +57,4 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 [0.0.1]: https://github.com/itwormz/unifork/releases/tag/v0.0.1
 [0.0.2]: https://github.com/itwormz/unifork/releases/tag/v0.0.2
+[0.0.3]: https://github.com/itwormz/unifork/releases/tag/v0.0.3
