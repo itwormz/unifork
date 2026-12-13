@@ -155,6 +155,18 @@ impl<'a> Repo<'a> {
         self.list()
     }
 
+    /// Makes journal writes fail, or work again, as a full disk would.
+    #[cfg(test)]
+    pub(crate) fn fail_journal(&self, fail: bool) -> Result<(), StoreError> {
+        self.conn.execute_batch(if fail {
+            "CREATE TEMP TRIGGER fail_journal BEFORE INSERT ON events \
+             BEGIN SELECT RAISE(FAIL, 'journal unavailable'); END;"
+        } else {
+            "DROP TRIGGER fail_journal;"
+        })?;
+        Ok(())
+    }
+
     pub fn is_empty(&self) -> Result<bool, StoreError> {
         let count: i64 = self.conn.query_row(
             "SELECT (SELECT COUNT(*) FROM groups) + (SELECT COUNT(*) FROM destinations)",

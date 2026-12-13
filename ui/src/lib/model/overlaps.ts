@@ -3,7 +3,7 @@
 
 import { t, type Key } from "../i18n";
 import type { Destination, Model, Overlap, OverlapWho } from "../server/types";
-import { current, exitTitle } from "./model";
+import { carrier, current, exitTitle } from "./model";
 
 /** How many shared people or targets a line names before "and N more". */
 const NAMED = 3;
@@ -21,10 +21,10 @@ function destination(m: Model, id: number): Destination | null {
 
 export const destinationTitle = (m: Model, id: number): string => destination(m, id)?.name ?? t("common.number", { id });
 
-/** The exit a destination's traffic takes: the one its rule is on, else its first. */
+/** The exit a destination's traffic takes, of the exits it lists (the draft over the applied ones). */
 function exitName(m: Model, id: number): string {
   const entry = m.destinations.find((e) => current(e)?.id === id);
-  const exitId = entry?.active_exit ?? (entry && current(entry)?.exits[0]);
+  const exitId = entry ? carrier(m, entry) : null;
   const exit = m.exits.find((e) => e.id === exitId);
   return exit ? exitTitle(exit) : (exitId ?? "—");
 }
@@ -47,11 +47,14 @@ function whoName(m: Model, w: OverlapWho, genitive = false): string {
 /** How destination `id` catches `w`: as a device, through a network, through all devices. */
 function how(m: Model, id: number, w: OverlapWho): string {
   if (w === "all") return t("overlap.viaAll");
-  const members = (destination(m, id)?.groups ?? []).flatMap((g) => {
+  const groups = (destination(m, id)?.groups ?? []).flatMap((g) => {
     const stored = m.groups.find((s) => current(s)?.id === g);
     const group = stored ? current(stored) : null;
-    return group && group.members !== "All" ? [group.members.Some] : [];
+    return group ? [group.members] : [];
   });
+  // The rule is written for all devices then: the named ones are not told apart.
+  if (groups.includes("All")) return t("overlap.viaAll");
+  const members = groups.flatMap((g) => (g === "All" ? [] : [g.Some]));
   if ("network" in w) return members.some((s) => s.networks.includes(w.network)) ? t("overlap.asNetwork") : t("overlap.viaAll");
   if (members.some((s) => s.devices.includes(w.device))) return t("overlap.asDevice");
   const network = m.clients.find((c) => c.mac === w.device)?.network;
