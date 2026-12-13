@@ -766,18 +766,20 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         model: &EffectiveModel,
         edits: &BTreeMap<DestinationId, HandEdit>,
     ) {
-        let news: Vec<(DestinationId, Vec<AddressValue>)> = {
+        // The router's list as a set: the same addresses in another order
+        // are the same edit.
+        let lists = edits
+            .iter()
+            .map(|(&id, e)| (id, e.router.iter().cloned().collect::<BTreeSet<_>>()));
+        let news: Vec<(DestinationId, BTreeSet<AddressValue>)> = {
             let mut watch = self.watch();
             let Some(known) = watch.hand_edits.as_mut() else {
-                let seen = edits.iter().map(|(&id, e)| (id, e.router.clone()));
-                watch.hand_edits = Some(seen.collect());
+                watch.hand_edits = Some(lists.collect());
                 return;
             };
             known.retain(|id, _| edits.contains_key(id));
-            edits
-                .iter()
-                .filter(|&(id, edit)| known.get(id) != Some(&edit.router))
-                .map(|(&id, edit)| (id, edit.router.clone()))
+            lists
+                .filter(|(id, router)| known.get(id) != Some(router))
                 .collect()
         };
         for (id, router) in news {
@@ -1589,6 +1591,19 @@ mod tests {
             .external_edit(&rule, |r| r.kill_switch = !r.kill_switch);
         look(&service, NOW + 20).await;
         assert_eq!(hand_edit_entries(&service).await, 1, "the same list");
+
+        service.driver().external_edit(&rule, |r| {
+            r.target = RuleTarget::Addresses {
+                values: vec![value("203.0.113.9"), value("192.0.2.1")],
+                ports: Ports::default(),
+            };
+        });
+        look(&service, NOW + 25).await;
+        assert_eq!(
+            hand_edit_entries(&service).await,
+            1,
+            "the same list reordered"
+        );
 
         service.driver().external_edit(&rule, |r| {
             r.target = RuleTarget::Addresses {

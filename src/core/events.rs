@@ -77,7 +77,7 @@ pub(super) struct Watch {
     /// Hand edits of tracked addresses already journaled, with the router's
     /// list each was journaled for; `None` before the first look, which only
     /// sets the baseline.
-    pub(super) hand_edits: Option<BTreeMap<DestinationId, Vec<AddressValue>>>,
+    pub(super) hand_edits: Option<BTreeMap<DestinationId, BTreeSet<AddressValue>>>,
     /// Destinations whose rule was missing at the last look, with that rule:
     /// a second miss of the same rule in a row turns them off, so one odd
     /// read does not.
