@@ -121,7 +121,7 @@ test("api_409_diverged_is_worded_apart_from_in_use", async () => {
   const diverged = (await remove("destinations", 1).catch((e: unknown) => e)) as ApiError;
   expect(diverged.reason).toBe("diverged");
   expect(diverged.destinations).toEqual([2]);
-  expect(diverged.message).toBe("Роутер уже несёт часть изменений: 2");
+  expect(diverged.message).toContain("уже работает по ним — 2.");
   reply(409, JSON.stringify({ error: "used by destinations", destinations: [2] }), "application/json");
   const inUse = (await remove("groups", 1).catch((e: unknown) => e)) as ApiError;
   expect(inUse.reason).toBe("in_use");
@@ -157,7 +157,7 @@ test("api_409_prefers_code_over_text", async () => {
   reply(409, JSON.stringify({ error: "reworded", code: "diverged", destinations: [4] }), "application/json");
   const diverged = (await remove("destinations", 1).catch((e: unknown) => e)) as ApiError;
   expect(diverged.reason).toBe("diverged");
-  expect(diverged.message).toBe("Роутер уже несёт часть изменений: 4");
+  expect(diverged.message).toContain("уже работает по ним — 4.");
   reply(409, JSON.stringify({ error: "used by destinations", code: "diverged", destinations: [4] }), "application/json");
   expect(((await remove("destinations", 1).catch((e: unknown) => e)) as ApiError).reason).toBe("diverged");
   reply(409, JSON.stringify({ error: "reworded", code: "in_use", destinations: [5] }), "application/json");

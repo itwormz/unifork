@@ -6,6 +6,7 @@
   import Icon from "../ui/Icon.svelte";
   import StatusPill from "../ui/StatusPill.svelte";
   import { toast } from "../lib/shell/toast.svelte";
+  import { divergedText } from "../lib/model/queue";
   import Confirm from "./Confirm.svelte";
 
   interface Props {
@@ -21,8 +22,12 @@
     /** Opens the rail on a narrow screen. */
     onmenu?: (button: HTMLButtonElement) => void;
     api?: Pick<typeof realApi, "discard">;
+    /** Destination names by id, to name the ones a refused discard is about. */
+    titles?: Record<number, string>;
   }
-  let { title, extra, online, age, pending, onApply, ondiscard, onmenu, api = realApi }: Props = $props();
+  let { title, extra, online, age, pending, onApply, ondiscard, onmenu, api = realApi, titles = {} }: Props = $props();
+  /** A refusal that tells what to do next stays long enough to be read. */
+  const EXPLAINED_MS = 15000;
 
   let confirming = $state(false);
   let busy = $state(false);
@@ -35,7 +40,8 @@
       await api.discard();
       ondiscard();
     } catch (e) {
-      toast(realApi.errorText(e));
+      if (e instanceof realApi.ApiError && e.reason === "diverged") toast(divergedText(e.destinations ?? [], titles), EXPLAINED_MS);
+      else toast(realApi.errorText(e));
     } finally {
       busy = false;
     }

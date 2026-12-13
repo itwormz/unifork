@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { expect, test, vi } from "vitest";
 import TopBar from "./TopBar.svelte";
+import { ApiError } from "../lib/server/api";
+import { toasts } from "../lib/shell/toast.svelte";
 
 const base = { title: "Карта", online: true, age: 12, pending: 3, onApply: () => {}, ondiscard: () => {} };
 
@@ -35,6 +37,27 @@ test("discard_asks_then_posts_and_reloads", async () => {
   expect(api.discard).toHaveBeenCalledOnce();
   expect(ondiscard).toHaveBeenCalledOnce();
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("discard_refused_by_the_router_names_the_destinations_and_the_way_out", async () => {
+  vi.useFakeTimers();
+  try {
+    const api = { discard: vi.fn(async () => Promise.reject(new ApiError(409, "x", [3, 42], "diverged"))) };
+    render(TopBar, { ...base, api, titles: { 3: "kalshi.com" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Отменить" }));
+    await fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Сбросить" }));
+    await vi.advanceTimersByTimeAsync(0);
+    const text = toasts.map((x) => x.text).join("");
+    expect(text).toContain("kalshi.com; №42");
+    expect(text).toContain("Примените их");
+    // Long enough to read, then gone.
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(toasts).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(toasts).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("discard_cancel_keeps_drafts", async () => {

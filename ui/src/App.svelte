@@ -8,7 +8,7 @@
   import { canLeave, guard, setAsker, setHeld } from "./lib/shell/guard.svelte";
   import { route, startRouting } from "./lib/shell/route.svelte";
   import { startPolling, type Poller } from "./lib/server/poll";
-  import { destinationKey } from "./lib/model/model";
+  import { destinationKey, destinationTitles } from "./lib/model/model";
   import { narrow } from "./lib/board/drag";
   import type { Connection, Selection } from "./lib/model/links";
   import type { Model, UpdateStatus } from "./lib/server/types";
@@ -241,6 +241,7 @@
         {extra}
         {age}
         pending={model?.pending ?? 0}
+        titles={model ? destinationTitles(model) : {}}
         onApply={() => go({ kind: "queue" })}
         ondiscard={refresh}
         onmenu={(button) => {

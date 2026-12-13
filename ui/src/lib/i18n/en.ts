@@ -433,7 +433,7 @@ export const en: Record<keyof typeof ru, string> = {
   "api.notSaved": "Not saved",
   "api.noRouter": "No connection to the router",
   "api.inUse": "Used in destinations: {list}",
-  "api.diverged": "The router already carries some of the changes: {list}",
+  "api.diverged": "Drafts not discarded: the router already runs them — {list}. They were applied from another UniFork, or an earlier apply stopped midway. Apply them: UniFork only records what the router already has.",
   "api.saveFailed": "Could not save",
   "api.saveFailedWith": "Could not save: {text}",
   "api.forbidden": "Request refused: reload the page",

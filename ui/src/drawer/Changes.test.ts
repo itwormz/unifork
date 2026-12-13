@@ -179,7 +179,7 @@ test("discard_409_lists_destinations", async () => {
   await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Сбросить" }));
   expect(api.discard).toHaveBeenCalled();
   const alert = await screen.findByRole("alert");
-  expect(alert.textContent).toBe("Роутер уже несёт часть изменений: Офис; Сайты");
+  expect(alert.textContent).toBe("Черновики не сброшены: роутер уже работает по ним — Офис; Сайты. Их применили из другого UniFork, или прошлое применение прервалось. Примените их: UniFork только запишет у себя то, что уже есть на роутере.");
   expect(onchanged).not.toHaveBeenCalled();
 });
 
@@ -256,10 +256,10 @@ test("queue_error_follows_the_language", async () => {
   await open(api);
   await fireEvent.click(screen.getByRole("button", { name: "Сбросить черновики" }));
   await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Сбросить" }));
-  await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Роутер уже несёт часть изменений: Офис; №42"));
+  await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toContain("уже работает по ним — Офис; №42."));
   lang.set("en");
   await tick();
-  expect(screen.getByRole("alert").textContent).toBe("The router already carries some of the changes: Офис; #42");
+  expect(screen.getByRole("alert").textContent).toContain("the router already runs them — Офис; #42.");
 });
 
 test("rule_name_and_recreate_are_shown_in_both_languages", async () => {
