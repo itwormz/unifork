@@ -1,5 +1,6 @@
 <script lang="ts">
   import { lang, t } from "../lib/i18n";
+  import { eventText } from "../lib/model/events";
   import { objectTitle } from "../lib/model/model";
   import type { EventView, Model } from "../lib/server/types";
 
@@ -19,11 +20,12 @@
 {:else}
   <ul>
     {#each events as e (e.id)}
+      {@const text = eventText(e, model)}
       <li class={[e.level, showObject && "fixed"]}>
         <time>{stamp(e.at)}</time>
         {#if showObject}<span class="level">{t(`events.level.${e.level}`)}</span>{/if}
         {#if showObject}<span class="object">{objectTitle(model, e.object)}</span>{/if}
-        <span class="text" title={showObject ? e.text : undefined}>{e.text}</span>
+        <span class="text" title={showObject ? text : undefined}>{text}</span>
       </li>
     {/each}
   </ul>

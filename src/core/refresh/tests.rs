@@ -341,7 +341,7 @@ async fn sharp_shrink_is_held() {
     let held = versions.iter().find(|v| v.id == held).unwrap();
     assert_eq!(
         held.status,
-        ResolutionStatus::Held("резкое изменение: было 100, стало 1".into())
+        ResolutionStatus::Held("sharp change: 100 before, 1 now".into())
     );
     assert_eq!(values_of(&held.entries), ["203.0.113.2/32"]);
 }
@@ -609,7 +609,7 @@ async fn router_unavailable_records_failure_without_creating_a_version() {
 
     assert_eq!(
         outcome,
-        RefreshOutcome::Failed("роутер недоступен — защиты не проверить".into())
+        RefreshOutcome::Failed("router unavailable — the protections cannot be checked".into())
     );
     assert!(versions(&service, &d).await.is_empty());
     let freshness = status(&service, &d).await.unwrap();

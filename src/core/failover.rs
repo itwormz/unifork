@@ -177,7 +177,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         if step == Step::AllDown {
             let news = self.watch().all_down.insert(id);
             if news {
-                let text = format!("«{name}»: все выходы недоступны");
+                let text = format!("\"{name}\": all exits are down");
                 self.record(
                     now,
                     Level::Warn,
@@ -193,7 +193,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         if step != Step::Foreign {
             let back = self.watch().all_down.remove(&id);
             if back {
-                let text = format!("«{name}»: выход снова доступен");
+                let text = format!("\"{name}\": an exit is available again");
                 self.record(now, Level::Info, kind::EXITS_BACK, &object, params(), text)
                     .await;
             }
@@ -229,7 +229,9 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         if matches != Some(true) {
             let news = self.watch().conflicts.insert(id);
             if news {
-                let text = format!("«{name}»: правило изменено на роутере, выход не переключён");
+                let text = format!(
+                    "\"{name}\": the rule was changed on the router, the exit was not switched"
+                );
                 self.record(
                     now,
                     Level::Warn,
@@ -251,7 +253,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             .await
         {
             eprintln!("failover: destination {}: {error}", id.0);
-            let text = format!("«{name}»: не удалось переключить выход");
+            let text = format!("\"{name}\": could not switch the exit");
             self.record(
                 now,
                 Level::Error,
@@ -278,7 +280,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         let mut params = params();
         params.insert("from".into(), from.clone());
         params.insert("to".into(), to.clone());
-        let text = format!("«{name}»: выход «{from}» → «{to}»");
+        let text = format!("\"{name}\": exit \"{from}\" → \"{to}\"");
         self.record(now, Level::Info, kind::EXIT_SWITCHED, &object, params, text)
             .await;
         true

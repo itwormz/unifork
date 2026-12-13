@@ -21,11 +21,11 @@ pub enum FetchError {
 impl fmt::Display for FetchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            FetchError::Timeout => f.write_str("истекло время ожидания"),
-            FetchError::Refused(why) => write!(f, "отклонено: {why}"),
-            FetchError::BadResponse(why) => write!(f, "некорректный ответ: {why}"),
-            FetchError::TooLarge => f.write_str("ответ слишком большой"),
-            FetchError::Network(why) => write!(f, "сетевая ошибка: {why}"),
+            FetchError::Timeout => f.write_str("timed out"),
+            FetchError::Refused(why) => write!(f, "refused: {why}"),
+            FetchError::BadResponse(why) => write!(f, "bad response: {why}"),
+            FetchError::TooLarge => f.write_str("response too large"),
+            FetchError::Network(why) => write!(f, "network error: {why}"),
         }
     }
 }

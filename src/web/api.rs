@@ -621,10 +621,10 @@ impl DestinationBody {
             }
         }
         if dynamic && domains.len() > MAX_DOMAINS {
-            return Err(invalid("не больше 100 доменов"));
+            return Err(invalid("at most 100 domains"));
         }
         if self.resolvers.len() > MAX_RESOLVERS {
-            return Err(invalid("не больше 5 резолверов"));
+            return Err(invalid("at most 5 resolvers"));
         }
         let list_url = match self.list_url.as_deref().map(str::trim) {
             None | Some("") => None,

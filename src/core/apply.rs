@@ -14,7 +14,7 @@ use crate::{
     store::{Entity, Store},
 };
 
-pub(super) const NOT_SAVED: &str = "роутер изменён, но UniFork не сохранил это";
+pub(super) const NOT_SAVED: &str = "the router was changed, but UniFork did not save it";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ItemResult {

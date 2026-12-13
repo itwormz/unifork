@@ -543,9 +543,9 @@ pub fn build_plan(
             continue;
         }
         let title = if is_deleted(stored) {
-            format!("Удалить группу «{}» (только UniFork)", group.name)
+            format!("Delete group \"{}\" (UniFork only)", group.name)
         } else {
-            format!("Группа «{}» (только UniFork)", group.name)
+            format!("Group \"{}\" (UniFork only)", group.name)
         };
         local_groups.push(PlanItem {
             id: format!("group:{}", id.0),
@@ -574,9 +574,9 @@ fn destination_key(id: DestinationId) -> String {
 fn local_destination(id: DestinationId, entry: &DestinationEntry) -> PlanItem {
     let name = current(&entry.stored).map_or_else(|| format!("#{}", id.0), |d| d.name.clone());
     let title = if is_deleted(&entry.stored) {
-        format!("Удалить «Куда» «{name}» (только UniFork)")
+        format!("Delete destination \"{name}\" (UniFork only)")
     } else {
-        format!("«Куда» «{name}» (только UniFork)")
+        format!("Destination \"{name}\" (UniFork only)")
     };
     PlanItem {
         id: destination_key(id),
@@ -632,7 +632,7 @@ fn destination_item(
         return Some(PlanItem {
             id: destination_key(id),
             kind: PlanKind::DeleteRule(id, rule_id, rule.revision.clone()),
-            title: format!("Удалить правило «{}»", rule.name),
+            title: format!("Delete rule \"{}\"", rule.name),
             affects: vec![id],
             blocked: vec![blocked],
             needs_confirmation: !read_only,
@@ -695,7 +695,7 @@ fn destination_item(
             desired.id = Some(rule_id.clone());
             (
                 PlanKind::UpdateRule(id, rule_id.clone(), desired, live.revision.clone()),
-                format!("Обновить правило «{name}»"),
+                format!("Update rule \"{name}\""),
             )
         }
         _ => match unlinked {
@@ -705,16 +705,16 @@ fn destination_item(
                 },
             ) if reasons.is_empty() && same_rule(&desired, rule, true) => (
                 PlanKind::LinkRule(id, rule_id.clone()),
-                format!("Связать «Куда» с правилом «{name}» в роутере"),
+                format!("Link the destination to rule \"{name}\" on the router"),
             ),
             _ => {
                 if unlinked.is_some() {
                     reasons.push(Reason::UnlinkedName);
                 }
                 let title = if recreate {
-                    format!("Создать правило «{name}» заново: на роутере его нет")
+                    format!("Create rule \"{name}\" again: the router no longer has it")
                 } else {
-                    format!("Создать правило «{name}»")
+                    format!("Create rule \"{name}\"")
                 };
                 (PlanKind::CreateRule(id, desired), title)
             }
@@ -1271,7 +1271,7 @@ mod tests {
         assert_eq!(*id, d);
         assert_eq!(rule.id, None);
         assert!(rule.kill_switch);
-        assert!(items[0].title.contains("нет"), "{}", items[0].title);
+        assert!(items[0].title.contains("again"), "{}", items[0].title);
         assert_eq!(items[0].blocked, []);
     }
 

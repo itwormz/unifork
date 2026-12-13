@@ -76,7 +76,7 @@ impl Fetcher for NetFetcher {
 fn build_resolver(servers: &[IpAddr]) -> Result<TokioResolver, FetchError> {
     let mut builder = if servers.is_empty() {
         TokioResolver::builder_tokio()
-            .map_err(|_| FetchError::Network("системный DNS не настроен".into()))?
+            .map_err(|_| FetchError::Network("the system DNS is not configured".into()))?
     } else {
         let mut config = ResolverConfig::new();
         for address in servers {
@@ -117,7 +117,7 @@ async fn lookup_domain(
 ) -> Result<(Vec<IpAddr>, u32), FetchError> {
     let name = domain.trim_end_matches('.');
     if !valid_domain(name) {
-        return Err(FetchError::Refused(format!("недопустимое имя: {domain}")));
+        return Err(FetchError::Refused(format!("invalid name: {domain}")));
     }
     let fqdn = format!("{name}.");
     let (ipv4, ipv6) = tokio::join!(resolver.ipv4_lookup(&fqdn), resolver.ipv6_lookup(&fqdn));
@@ -158,7 +158,7 @@ fn dns_error(error: &ResolveError) -> FetchError {
     {
         FetchError::Timeout
     } else {
-        FetchError::Network("DNS-запрос не удался".into())
+        FetchError::Network("DNS query failed".into())
     }
 }
 
@@ -177,13 +177,13 @@ fn no_address_records(error: &ResolveError) -> bool {
 /// A list URL is HTTPS on port 443 with a public DNS name and no credentials,
 /// query or fragment.
 pub fn check_list_url(url: &str) -> Result<Url, FetchError> {
-    let url = Url::parse(url.trim())
-        .map_err(|_| FetchError::Refused("некорректный адрес списка".into()))?;
+    let url =
+        Url::parse(url.trim()).map_err(|_| FetchError::Refused("invalid list address".into()))?;
     match url.host() {
         Some(url::Host::Domain(host)) if host.contains('.') => {}
         _ => {
             return Err(FetchError::Refused(
-                "адрес списка должен содержать публичное DNS-имя".into(),
+                "the list address must name a public DNS host".into(),
             ));
         }
     }
@@ -195,7 +195,7 @@ pub fn check_list_url(url: &str) -> Result<Url, FetchError> {
         || url.query().is_some()
     {
         return Err(FetchError::Refused(
-            "адрес списка: только HTTPS, порт 443, без учётных данных, query и fragment".into(),
+            "list address: HTTPS on port 443 only, without credentials, query or fragment".into(),
         ));
     }
     Ok(url)
@@ -210,14 +210,14 @@ async fn download(url: &str) -> Result<String, FetchError> {
         if status.is_redirection() {
             redirects += 1;
             if redirects > MAX_REDIRECTS {
-                return Err(FetchError::Refused("слишком много перенаправлений".into()));
+                return Err(FetchError::Refused("too many redirects".into()));
             }
             let target = response
                 .headers()
                 .get(LOCATION)
                 .and_then(|value| value.to_str().ok())
                 .and_then(|value| url.join(value).ok())
-                .ok_or_else(|| FetchError::BadResponse("некорректное перенаправление".into()))?;
+                .ok_or_else(|| FetchError::BadResponse("invalid redirect".into()))?;
             url = check_list_url(target.as_str())?;
             continue;
         }
@@ -243,12 +243,12 @@ async fn body(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>, 
 
 /// One GET of an `https` URL with its host pinned to `addrs`, no redirects.
 async fn pinned(url: &str, addrs: &[IpAddr]) -> Result<String, FetchError> {
-    let url = Url::parse(url).map_err(|_| FetchError::Refused("некорректный адрес".into()))?;
+    let url = Url::parse(url).map_err(|_| FetchError::Refused("invalid address".into()))?;
     let host = match url.host() {
         Some(url::Host::Domain(host)) if url.scheme() == "https" && !addrs.is_empty() => host,
         _ => {
             return Err(FetchError::Refused(
-                "только HTTPS на DNS-имя с заданными адресами".into(),
+                "HTTPS to a DNS name with the given addresses only".into(),
             ));
         }
     };
@@ -260,13 +260,13 @@ async fn pinned(url: &str, addrs: &[IpAddr]) -> Result<String, FetchError> {
         .redirect(reqwest::redirect::Policy::none())
         .resolve_to_addrs(host, &sockets)
         .build()
-        .map_err(|_| FetchError::Network("не удалось настроить HTTPS-клиент".into()))?
+        .map_err(|_| FetchError::Network("could not set up the HTTPS client".into()))?
         .get(url.clone())
         .send()
         .await
         .map_err(network_error)?;
     String::from_utf8(body(response, MAX_PINNED_BODY).await?)
-        .map_err(|_| FetchError::BadResponse("ответ не в UTF-8".into()))
+        .map_err(|_| FetchError::BadResponse("the response is not UTF-8".into()))
 }
 
 /// One GET with the socket pinned to addresses that were checked to be public.
@@ -274,11 +274,11 @@ async fn request(url: &Url) -> Result<reqwest::Response, FetchError> {
     let host = url.host_str().unwrap_or_default();
     let sockets: Vec<_> = tokio::net::lookup_host((host, 443))
         .await
-        .map_err(|_| FetchError::Network("имя списка не разрешилось".into()))?
+        .map_err(|_| FetchError::Network("the list host did not resolve".into()))?
         .collect();
     if sockets.is_empty() || sockets.iter().any(|socket| !public_address(socket.ip())) {
         return Err(FetchError::Refused(
-            "имя списка должно указывать только на публичные адреса".into(),
+            "the list host must point to public addresses only".into(),
         ));
     }
     Client::builder()
@@ -287,7 +287,7 @@ async fn request(url: &Url) -> Result<reqwest::Response, FetchError> {
         .redirect(reqwest::redirect::Policy::none())
         .resolve_to_addrs(host, &sockets)
         .build()
-        .map_err(|_| FetchError::Network("не удалось настроить HTTPS-клиент".into()))?
+        .map_err(|_| FetchError::Network("could not set up the HTTPS client".into()))?
         .get(url.clone())
         .send()
         .await
@@ -298,13 +298,13 @@ fn network_error(error: reqwest::Error) -> FetchError {
     if error.is_timeout() {
         FetchError::Timeout
     } else {
-        FetchError::Network("загрузка списка не удалась".into())
+        FetchError::Network("the list download failed".into())
     }
 }
 
 fn list_text(bytes: Vec<u8>) -> Result<String, FetchError> {
     let text = String::from_utf8(bytes)
-        .map_err(|_| FetchError::BadResponse("список должен быть в UTF-8".into()))?;
+        .map_err(|_| FetchError::BadResponse("the list must be UTF-8".into()))?;
     let head = &text.as_bytes()[..text.len().min(SNIFF_BYTES)];
     let looks_like_html = head
         .windows(5)
@@ -314,7 +314,7 @@ fn list_text(bytes: Vec<u8>) -> Result<String, FetchError> {
             .any(|window| window.eq_ignore_ascii_case(b"<!doctype"));
     if looks_like_html {
         return Err(FetchError::BadResponse(
-            "вместо списка получена HTML-страница".into(),
+            "got an HTML page instead of a list".into(),
         ));
     }
     if text.lines().count() > MAX_LINES {

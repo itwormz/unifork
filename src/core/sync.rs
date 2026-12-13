@@ -601,7 +601,7 @@ mod tests {
         let result = service.accept_resolution(first, LATER).await;
 
         assert!(
-            matches!(&result, Err(e) if e.to_string() == "версия от другой конфигурации"),
+            matches!(&result, Err(e) if e.to_string() == "the version belongs to another configuration"),
             "{result:?}"
         );
         assert_eq!(targets(&rule_of(&service, d).await), set(&["192.0.2.1"]));

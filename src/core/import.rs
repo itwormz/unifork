@@ -10,9 +10,9 @@ use crate::{
     store::{Entity, Repo, Store, StoreError},
 };
 
-const ALL_DEVICES_GROUP: &str = "Все устройства";
-const UNKNOWN_SOURCES: &str = "источники правила не распознаны";
-const UNNAMED_RULE: &str = "Правило без имени";
+const ALL_DEVICES_GROUP: &str = "All devices";
+const UNKNOWN_SOURCES: &str = "rule sources not recognized";
+const UNNAMED_RULE: &str = "Unnamed rule";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ImportReport {
@@ -81,7 +81,7 @@ fn import_rules(
                     ALL_DEVICES_GROUP.to_string()
                 } else {
                     numbered += 1;
-                    format!("Группа {numbered}")
+                    format!("Group {numbered}")
                 };
                 let id = repo.save_group_draft(None, name, rule.sources.clone())?;
                 repo.promote(Entity::Group(id))?;
@@ -123,7 +123,7 @@ fn rule_name(rule: &RouterRule) -> String {
     }
     match &rule.id {
         Some(id) => {
-            let text: String = format!("Правило {}", id.0).chars().take(100).collect();
+            let text: String = format!("Rule {}", id.0).chars().take(100).collect();
             validate_name(&text).unwrap_or_else(|_| UNNAMED_RULE.to_string())
         }
         None => UNNAMED_RULE.to_string(),
@@ -279,7 +279,7 @@ mod tests {
         );
         let (groups, destinations, addresses) = snapshot(&store).await;
         let names: Vec<_> = groups.iter().map(|g| g.name.as_str()).collect();
-        assert_eq!(names, ["Группа 1", "Группа 2", "Все устройства"]);
+        assert_eq!(names, ["Group 1", "Group 2", "All devices"]);
         let nets =
             |ids: &[&str]| Members::some(ids.iter().map(|i| NetworkId((*i).into())), []).unwrap();
         assert_eq!(
@@ -374,7 +374,7 @@ mod tests {
             }
         );
         let (groups, d, addresses) = snapshot(&store).await;
-        assert_eq!(groups[1].name, "Все устройства");
+        assert_eq!(groups[1].name, "All devices");
         assert_eq!(groups[1].members, Members::All);
         // R20: the read-only region rule has a group of its own.
         assert_eq!(groups[2].members, Members::All);
@@ -448,7 +448,7 @@ mod tests {
         assert_eq!(report.destinations, 3);
         let (_, d, _) = snapshot(&store).await;
         let names: Vec<_> = d.iter().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, ["Правило r1", "Правило r2", "Правило без имени"]);
+        assert_eq!(names, ["Rule r1", "Rule r2", "Unnamed rule"]);
     }
 
     #[tokio::test]
@@ -477,7 +477,7 @@ mod tests {
         assert_eq!(d[1].groups, BTreeSet::from([groups[0].id]));
         assert_eq!(
             d[0].read_only.as_deref(),
-            Some("источники правила не распознаны")
+            Some("rule sources not recognized")
         );
         assert_eq!(d[0].kind, DestinationKind::Addresses);
         assert!(addresses[0].1.is_empty());

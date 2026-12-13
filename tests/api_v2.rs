@@ -90,7 +90,7 @@ async fn model_after_import_has_groups_and_routing() {
         assert_eq!(destination["rule_id"], rule);
         assert_eq!(destination["active_exit"], "vpn1");
     }
-    group_id(&model, "Все устройства");
+    group_id(&model, "All devices");
     let addresses = &model["destinations"][0]["addresses"];
     assert_eq!(
         addresses[0]["value"],
@@ -239,7 +239,7 @@ async fn restart_with_data_and_router_down_is_imported() {
 async fn group_edit_then_plan_then_apply_round_trip() {
     let h = Harness::persistent().await;
     let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
-    let group = group_id(&model, "Группа 1");
+    let group = group_id(&model, "Group 1");
 
     let (status, body) = h
         .send(
@@ -369,7 +369,7 @@ async fn new_routing_is_planned_and_discard_drops_drafts() {
 async fn revert_group_upsert() {
     let h = Harness::persistent().await;
     let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
-    let group = group_id(&model, "Группа 1");
+    let group = group_id(&model, "Group 1");
 
     let (status, body) = h
         .send(
@@ -400,7 +400,7 @@ async fn revert_group_upsert() {
         .find(|g| g["applied"]["id"] == group)
         .unwrap();
     assert_eq!(stored["draft"], Value::Null);
-    assert_eq!(stored["applied"]["name"], "Группа 1");
+    assert_eq!(stored["applied"]["name"], "Group 1");
 
     let (status, events) = h
         .send(
@@ -413,7 +413,7 @@ async fn revert_group_upsert() {
     let event = &events["events"].as_array().unwrap()[0];
     assert_eq!(event["kind"], "revert");
     // The line names the object as the user sees it: the draft's name.
-    assert_eq!(event["text"], "Изменения «Офис» отменены");
+    assert_eq!(event["text"], "Changes to \"Офис\" reverted");
 }
 
 /// M11: reverting a Delete draft of a destination un-marks it.
@@ -641,7 +641,7 @@ async fn routing_keeps_kill_switch_off_with_two_exits() {
 async fn discard_after_partial_apply_is_conflict() {
     let h = Harness::persistent().await;
     let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
-    let group = group_id(&model, "Группа 1");
+    let group = group_id(&model, "Group 1");
     let (status, body) = h
         .send(
             Method::PUT,
@@ -699,7 +699,7 @@ async fn discard_after_partial_apply_is_conflict() {
 async fn delete_group_refused_while_a_destination_uses_it() {
     let h = Harness::persistent().await;
     let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
-    let group = group_id(&model, "Группа 1");
+    let group = group_id(&model, "Group 1");
     let uri = format!("/api/v2/groups/{group}");
     let (status, body) = h.send(Method::DELETE, &uri, None).await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -758,7 +758,7 @@ async fn delete_group_refused_when_only_a_draft_uses_it() {
 async fn conflict_bodies_carry_a_code() {
     let h = Harness::persistent().await;
     let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
-    let group = group_id(&model, "Группа 1");
+    let group = group_id(&model, "Group 1");
     let (status, body) = h
         .send(Method::DELETE, &format!("/api/v2/groups/{group}"), None)
         .await;
@@ -990,7 +990,7 @@ async fn saved_domains_draft_is_resolved_before_the_plan_is_read() {
         .create_destination(domains_body("Сайт", &["a.example.com"]))
         .await;
     let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
-    let group = group_id(&model, "Группа 1");
+    let group = group_id(&model, "Group 1");
     let (status, body) = h
         .routing(id, json!({"groups": [group], "exits": ["vpn1"]}))
         .await;
@@ -1027,7 +1027,7 @@ async fn held_version_accept_writes_rule() {
     )
     .await;
     let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
-    let group = group_id(&model, "Группа 1");
+    let group = group_id(&model, "Group 1");
     let (status, body) = h
         .routing(dest, json!({"groups": [group], "exits": ["vpn1"]}))
         .await;
@@ -1353,7 +1353,7 @@ async fn manual_address_refresh_uses_the_scheduled_sync_even_before_due() {
     assert!(summary["next_due"].as_i64().unwrap() > last);
 
     let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
-    let group = group_id(&model, "Группа 1");
+    let group = group_id(&model, "Group 1");
     assert_eq!(
         h.routing(id, json!({"groups": [group], "exits": ["vpn1"]}))
             .await
@@ -1567,7 +1567,7 @@ async fn blocked_and_skipped_items_carry_codes() {
         .find(|i| i["id"] == id)
         .unwrap_or_else(|| panic!("{plan}"));
     assert_eq!(item["blocked_codes"], confirm, "{item}");
-    assert_eq!(item["blocked"], "нужно подтверждение удаления");
+    assert_eq!(item["blocked"], "awaiting confirmation of the delete");
 
     let (_, report) = h
         .send(
@@ -1584,7 +1584,7 @@ async fn blocked_and_skipped_items_carry_codes() {
         .unwrap_or_else(|| panic!("{report}"));
     assert_eq!(item["result"], "skipped");
     assert_eq!(item["codes"], confirm, "{item}");
-    assert_eq!(item["reason"], "нужно подтверждение удаления");
+    assert_eq!(item["reason"], "awaiting confirmation of the delete");
 }
 
 #[tokio::test]
@@ -1686,7 +1686,7 @@ async fn index_with_session_serves_built_or_placeholder() {
     if built.exists() {
         assert_eq!(page, std::fs::read_to_string(built).unwrap());
     } else {
-        assert!(page.contains("Новый интерфейс"), "{page}");
+        assert!(page.contains("not built into this binary"), "{page}");
     }
 }
 

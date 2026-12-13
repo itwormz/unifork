@@ -43,7 +43,7 @@ pub(in crate::core) fn validate(s: &RefreshSettings) -> Result<(), &'static str>
         return Err("keep_count ≥ 1");
     }
     if s.resolvers.len() > 5 {
-        return Err("не больше 5 резолверов");
+        return Err("at most 5 resolvers");
     }
     Ok(())
 }

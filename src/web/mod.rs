@@ -12,7 +12,7 @@ mod ui;
 mod updates;
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -37,7 +37,7 @@ use crate::{
         CoreError, Service, SyncReport,
         apply::ItemResult,
         events,
-        reason::Reason,
+        reason::{self, Reason},
         refresh::{DueRun, RefreshOutcome},
     },
     driver::{RouterDriver, RouterState},
@@ -225,13 +225,17 @@ impl SyncProblem {
     }
 
     /// Fixed sentences only: driver text can quote URLs or addresses.
-    fn event(self) -> (Level, String, Option<String>) {
+    fn event(self) -> (Level, String, BTreeMap<String, String>) {
         match self {
-            SyncProblem::Failed => (Level::Error, "Синхронизация не удалась".into(), None),
+            SyncProblem::Failed => (
+                Level::Error,
+                "Sync failed".into(),
+                events::variant(events::params(None, None), "sync_failed"),
+            ),
             SyncProblem::ChangedOnRouter => (
                 Level::Warn,
-                "Синхронизация пропущена: правило изменено на роутере".into(),
-                Some(Reason::ChangedOnRouter.to_string()),
+                "Sync skipped: the rule was changed on the router".into(),
+                events::variant(reason_params(&Reason::ChangedOnRouter), "sync_changed"),
             ),
         }
     }
@@ -244,18 +248,19 @@ impl<D: RouterDriver, F: Fetcher> App<D, F> {
     /// URLs, domains or driver output, so only a fixed sentence is journaled for
     /// them (the raw text goes to stderr as before).
     async fn log_run(&self, run: &DueRun, now: Timestamp) {
-        let mut events: Vec<(DestinationId, Level, String, Option<String>)> = Vec::new();
+        let mut events: Vec<(DestinationId, Level, String, BTreeMap<String, String>)> = Vec::new();
         let mut syncs: Vec<(DestinationId, &Result<SyncReport, String>)> = Vec::new();
         for (id, outcome) in &run.refreshed {
             match outcome {
                 RefreshOutcome::Failed(reason) => {
                     eprintln!("refresh: destination {}: {reason}", id.0);
-                    events.push((*id, Level::Error, "Обновление не удалось".into(), None));
+                    let params = events::variant(events::params(None, None), "refresh_failed");
+                    events.push((*id, Level::Error, "Refresh failed".into(), params));
                 }
                 RefreshOutcome::Held(_, reason) => {
-                    let reason = reason.to_string();
-                    let text = format!("Новые адреса ждут подтверждения: {reason}");
-                    events.push((*id, Level::Warn, text, Some(reason)));
+                    let text = format!("New addresses await confirmation: {reason}");
+                    let params = events::variant(reason_params(reason), "held");
+                    events.push((*id, Level::Warn, text, params));
                 }
                 RefreshOutcome::NewCurrent(_, result) => syncs.push((*id, result)),
                 _ => {}
@@ -269,19 +274,29 @@ impl<D: RouterDriver, F: Fetcher> App<D, F> {
             }
             for problem in problems {
                 if self.core.note_sync_problem(id, problem.code()) {
-                    let (level, text, reason) = problem.event();
-                    events.push((id, level, text, reason));
+                    let (level, text, params) = problem.event();
+                    events.push((id, level, text, params));
                 }
             }
         }
-        for (id, level, text, reason) in events {
-            let params = events::params(None, reason.as_deref());
+        for (id, level, text, params) in events {
             let object = format!("destination:{}", id.0);
             self.core
                 .record(now, level, events::kind::SYNC, &object, params, text)
                 .await;
         }
     }
+}
+
+/// A reason as event params: its text and its code for the UI.
+fn reason_params(reason: &Reason) -> BTreeMap<String, String> {
+    let text = reason.to_string();
+    let mut params = events::params(None, Some(&text));
+    params.insert(
+        "codes".into(),
+        reason::codes_json(std::slice::from_ref(reason)),
+    );
+    params
 }
 
 /// The wall clock as the core takes it.
@@ -382,10 +397,10 @@ async fn index<D: RouterDriver, F: Fetcher>(
         return page;
     }
     let html = format!(
-        r#"<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UniFork · Главная</title>
+        r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UniFork</title>
 {BRAND_HEAD}
 <style>html{{color-scheme:dark}}body{{margin:0;background:#10141c;color:#e9eff8;font:16px system-ui}}main{{max-width:480px;margin:12vh auto;padding:24px}}a{{color:#8fb6ff}}button{{font:inherit;border:1px solid #47566e;border-radius:7px;padding:8px 12px;color:inherit;background:#1b2330;cursor:pointer}}</style>
-<main><h1><img src="/assets/brand/unifork/logo.svg" width="208" height="68" alt="UniFork"></h1><p>Новый интерфейс в разработке.</p><p>Данные: <a href="/api/v2/model">/api/v2/model</a></p><form action="/logout" method="post"><button>Выйти</button></form></main></html>"#
+<main><h1><img src="/assets/brand/unifork/logo.svg" width="208" height="68" alt="UniFork"></h1><p>The interface is not built into this binary.</p><p>Data: <a href="/api/v2/model">/api/v2/model</a></p><form action="/logout" method="post"><button>Sign out</button></form></main></html>"#
     );
     ([(header::CACHE_CONTROL, "no-store")], Html(html)).into_response()
 }
@@ -489,8 +504,8 @@ mod tests {
         }
         let first = texts(&app).await;
         assert_eq!(first.len(), 2, "{first:?}");
-        assert!(first[0].starts_with("Синхронизация не удалась"));
-        assert!(first[1].contains("правило изменено"));
+        assert!(first[0].starts_with("Sync failed"));
+        assert!(first[1].contains("rule was changed"));
         assert!(!format!("{first:?}").contains("PRIVATE-TEXT"));
 
         // Another destination has its own events.

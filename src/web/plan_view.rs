@@ -16,9 +16,9 @@ use crate::{
     model::DestinationId,
 };
 
-const CONFLICT: &str = "правило изменили в UniFi после показа плана — перечитайте план";
+const CONFLICT: &str = "the rule was changed in UniFi after the plan was shown — re-read the plan";
 
-/// A reason the UI translates by `code`, filling in `params`; the Russian
+/// A reason the UI translates by `code`, filling in `params`; the English
 /// text goes alongside as the fallback.
 #[derive(Debug, PartialEq, Serialize)]
 pub(super) struct CodeView {
@@ -33,43 +33,12 @@ impl CodeView {
             params: BTreeMap::new(),
         }
     }
-
-    fn with(code: &'static str, params: &[(&'static str, String)]) -> CodeView {
-        CodeView {
-            code,
-            params: params.iter().cloned().collect(),
-        }
-    }
 }
 
 impl From<&Reason> for CodeView {
     fn from(reason: &Reason) -> CodeView {
-        match reason {
-            Reason::NeedsConfirmation => CodeView::bare("needs_confirmation"),
-            Reason::ReadOnly => CodeView::bare("read_only"),
-            Reason::NotResolved => CodeView::bare("not_resolved"),
-            Reason::NoAddresses => CodeView::bare("no_addresses"),
-            Reason::NoDomains => CodeView::bare("no_domains"),
-            Reason::ExitMissing => CodeView::bare("exit_missing"),
-            Reason::UnlinkedName => CodeView::bare("unlinked_name"),
-            Reason::NetworkMissing(network) => {
-                CodeView::with("network_missing", &[("network", network.clone())])
-            }
-            Reason::TooManyAddresses { count, max } => CodeView::with(
-                "too_many_addresses",
-                &[("count", count.to_string()), ("max", max.to_string())],
-            ),
-            Reason::WaitsForDestinations => CodeView::bare("waits_for_destinations"),
-            Reason::Draft => CodeView::bare("sync_draft"),
-            Reason::ChangedOnRouter => CodeView::bare("changed_on_router"),
-            Reason::NeedsQueue => CodeView::bare("needs_queue"),
-            Reason::EmptySet => CodeView::bare("held_empty"),
-            Reason::SharpChange { before, after } => CodeView::with(
-                "held_sharp_change",
-                &[("before", before.to_string()), ("after", after.to_string())],
-            ),
-            Reason::OverRouterLimit => CodeView::bare("held_over_limit"),
-        }
+        let (code, params) = reason.code();
+        CodeView { code, params }
     }
 }
 

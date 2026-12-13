@@ -31,7 +31,7 @@ use crate::{
 const MAX_LIST_DOMAINS: usize = 1000;
 /// After an error the next attempt comes at most this many seconds later.
 const RETRY_SECONDS: u32 = 300;
-const ROUTER_UNAVAILABLE: &str = "роутер недоступен — защиты не проверить";
+const ROUTER_UNAVAILABLE: &str = "router unavailable — the protections cannot be checked";
 
 /// What one refresh of a destination did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -620,8 +620,8 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         for lookup in self.fetcher.resolve(&names, resolvers).await {
             match lookup.result {
                 Ok((ips, _)) if !ips.is_empty() => peers.extend(ips),
-                Ok(_) => errors.push(format!("VPN-сервер {}: нет адресов", lookup.domain)),
-                Err(e) => errors.push(format!("VPN-сервер {}: {e}", lookup.domain)),
+                Ok(_) => errors.push(format!("VPN server {}: no addresses", lookup.domain)),
+                Err(e) => errors.push(format!("VPN server {}: {e}", lookup.domain)),
             }
         }
         (peers, errors)
@@ -631,13 +631,13 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
     async fn load_list(&self, d: &Destination, resolvers: &[IpAddr]) -> Sourced {
         let mut sourced = Sourced::default();
         let Some(url) = &d.list_url else {
-            sourced.errors.push("не задан адрес списка".into());
+            sourced.errors.push("the list address is not set".into());
             return sourced;
         };
         let text = match self.fetcher.fetch_list(url).await {
             Ok(text) => text,
             Err(e) => {
-                sourced.errors.push(format!("список: {e}"));
+                sourced.errors.push(format!("list: {e}"));
                 return sourced;
             }
         };
@@ -655,7 +655,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             // An empty or garbage page (an error page, HTML) is a broken download.
             sourced
                 .errors
-                .push("список: в ответе нет ни адресов, ни доменов".into());
+                .push("list: the response has neither addresses nor domains".into());
             return sourced;
         }
         let mut seen = HashSet::new();
@@ -663,7 +663,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         domains.retain(|domain| seen.insert(domain.clone()));
         if domains.len() > MAX_LIST_DOMAINS {
             sourced.errors.push(format!(
-                "в списке {} доменов, допускается не больше {MAX_LIST_DOMAINS}",
+                "the list has {} domains, at most {MAX_LIST_DOMAINS} are allowed",
                 domains.len()
             ));
             return sourced;
@@ -707,7 +707,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                     }));
                     continue;
                 }
-                Ok(_) => "нет адресов".to_string(),
+                Ok(_) => "no addresses".to_string(),
                 Err(e) => e.to_string(),
             };
             sourced.errors.push(format!("{}: {error}", lookup.domain));
@@ -744,7 +744,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 Ok((ips, _)) if !ips.is_empty() => {
                     answers.insert(lookup.domain, ips);
                 }
-                Ok(_) => errors.push(format!("{}: нет адресов", lookup.domain)),
+                Ok(_) => errors.push(format!("{}: no addresses", lookup.domain)),
                 Err(e) => errors.push(format!("{}: {e}", lookup.domain)),
             }
         }

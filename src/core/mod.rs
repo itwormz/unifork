@@ -69,7 +69,7 @@ impl fmt::Display for CoreError {
                 "destinations differ on the router from their applied state: {}",
                 joined(destinations)
             ),
-            CoreError::OtherConfig => f.write_str("версия от другой конфигурации"),
+            CoreError::OtherConfig => f.write_str("the version belongs to another configuration"),
             CoreError::InUse(destinations) => {
                 write!(f, "exit is used by destinations: {}", joined(destinations))
             }
@@ -362,8 +362,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             let (title, name) = labels
                 .get(id)
                 .map_or(("", None), |(t, n)| (t, n.as_deref()));
-            let (level, text, reason) = events::apply_event(title, result);
-            let params = events::params(name, reason.as_deref());
+            let (level, text, params) = events::apply_event(title, name, result);
             self.record(now, level, kind::APPLY, id, params, text).await;
         }
         Ok(report)
@@ -455,7 +454,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             kind::DISCARD,
             events::ROUTER,
             events::params(None, None),
-            "Черновики сброшены".into(),
+            "Drafts discarded".into(),
         )
         .await;
         Ok(())
@@ -471,7 +470,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             kind::REVERT,
             &object,
             events::params(Some(name), None),
-            format!("Изменения «{name}» отменены"),
+            format!("Changes to \"{name}\" reverted"),
         )
         .await;
     }
@@ -491,26 +490,22 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         if let Err(error) = &result {
             eprintln!("exit {}: toggle failed: {error}", id.0);
             let shown = name.as_deref().unwrap_or(&id.0);
-            let verb = if enabled {
-                "включить"
-            } else {
-                "выключить"
-            };
+            let verb = if enabled { "enable" } else { "disable" };
             self.record(
                 now,
                 Level::Error,
                 kind::EXIT_TOGGLE_FAILED,
                 &format!("exit:{}", id.0),
-                events::params(name.as_deref(), None),
-                format!("Не удалось {verb} выход «{shown}»"),
+                events::variant(events::params(name.as_deref(), None), verb),
+                format!("Could not {verb} exit \"{shown}\""),
             )
             .await;
         }
         result?;
         let (kind, text) = if enabled {
-            (kind::EXIT_ENABLED, "включён")
+            (kind::EXIT_ENABLED, "enabled")
         } else {
-            (kind::EXIT_DISABLED, "выключен")
+            (kind::EXIT_DISABLED, "disabled")
         };
         let shown = name.as_deref().unwrap_or(&id.0);
         self.record(
@@ -519,7 +514,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             kind,
             &format!("exit:{}", id.0),
             events::params(name.as_deref(), None),
-            format!("Выход «{shown}» {text}"),
+            format!("Exit \"{shown}\" {text}"),
         )
         .await;
         Ok(())
@@ -553,12 +548,12 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             Ok(()) => (
                 Level::Info,
                 kind::VPN_CREATED,
-                format!("VPN «{name}» создан"),
+                format!("VPN \"{name}\" created"),
             ),
             Err(_) => (
                 Level::Error,
                 kind::VPN_CREATE_FAILED,
-                format!("Не удалось создать VPN «{name}»"),
+                format!("Could not create VPN \"{name}\""),
             ),
         };
         self.record(
@@ -597,7 +592,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 kind::VPN_DELETE_FAILED,
                 &format!("exit:{}", id.0),
                 events::params(name.as_deref(), None),
-                format!("Не удалось удалить VPN «{shown}»"),
+                format!("Could not delete VPN \"{shown}\""),
             )
             .await;
         }
@@ -616,7 +611,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             kind::VPN_DELETED,
             &format!("exit:{}", id.0),
             events::params(name.as_deref(), None),
-            format!("VPN «{shown}» удалён"),
+            format!("VPN \"{shown}\" deleted"),
         )
         .await;
         Ok(())

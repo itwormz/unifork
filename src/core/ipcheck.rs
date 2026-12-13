@@ -76,17 +76,6 @@ impl IpCheckError {
             IpCheckError::Failed => "failed",
         }
     }
-
-    /// Russian wording for the journal.
-    fn text(&self) -> &'static str {
-        match self {
-            IpCheckError::NoDevice => "не удалось найти UniFork среди клиентов роутера",
-            IpCheckError::NotVpn => "выход не VPN",
-            IpCheckError::ViaWan => "запрос ушёл мимо VPN",
-            IpCheckError::Timeout => "нет ответа через VPN",
-            IpCheckError::Failed => "проверка не удалась",
-        }
-    }
 }
 
 impl fmt::Display for IpCheckError {
@@ -157,7 +146,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 if let Err(error) = stored {
                     eprintln!("ip check: exit {}: not saved: {error}", id.0);
                 }
-                let text = format!("«{name}»: внешний IP проверен");
+                let text = format!("\"{name}\": external IP checked");
                 let params = events::params(Some(&name), None);
                 self.record(
                     now,
@@ -170,7 +159,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 .await;
             }
             Err(error) => {
-                let text = format!("«{name}»: {}", error.text());
+                let text = format!("\"{name}\": {error}");
                 let params = events::params(Some(&name), Some(error.code()));
                 self.record(
                     now,
@@ -355,7 +344,8 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             }
         };
         if !removed {
-            let text = "Временное правило проверки не удалено, его уберёт подчистка".to_string();
+            let text =
+                "The temporary check rule was not deleted; the cleanup will remove it".to_string();
             self.record(
                 now,
                 Level::Warn,

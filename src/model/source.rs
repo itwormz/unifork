@@ -27,18 +27,18 @@ pub enum DropReason {
 impl fmt::Display for DropReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            DropReason::Unroutable => "немаршрутизируемый адрес",
-            DropReason::Loopback => "петлевой адрес",
-            DropReason::Multicast => "многоадресный адрес",
-            DropReason::LinkLocal => "локальный адрес канала",
-            DropReason::Reserved => "зарезервированный диапазон",
-            DropReason::Private => "частный адрес",
-            DropReason::RouterLan => "локальная сеть роутера",
-            DropReason::RouterOwn => "собственный адрес роутера",
-            DropReason::VpnPeer => "адрес VPN-сервера выхода",
-            DropReason::Resolver => "адрес DNS-резолвера",
-            DropReason::TooWide => "подсеть шире допустимого",
-            DropReason::Unparsable => "не адрес и не домен",
+            DropReason::Unroutable => "unroutable address",
+            DropReason::Loopback => "loopback address",
+            DropReason::Multicast => "multicast address",
+            DropReason::LinkLocal => "link-local address",
+            DropReason::Reserved => "reserved range",
+            DropReason::Private => "private address",
+            DropReason::RouterLan => "router LAN",
+            DropReason::RouterOwn => "the router's own address",
+            DropReason::VpnPeer => "an exit's VPN server address",
+            DropReason::Resolver => "a DNS resolver address",
+            DropReason::TooWide => "subnet wider than allowed",
+            DropReason::Unparsable => "neither an address nor a domain",
         })
     }
 }
