@@ -67,6 +67,8 @@ UniFork показывает на одной карте, какие устрой
    UNIFORK_ADMIN_PASSWORD_HASH=$argon2id$v=19$m=19456,t=2,p=1$…
    ```
 
+   Не называйте файл `.env`: Docker Compose сам читает `.env`, чтобы подставить переменные `$` в файл Compose, и предупреждает, что `argon2id`, `v` и `m` не заданы.
+
 4. Запустите UniFork с [файлом Docker Compose](#-docker) ниже: `docker compose up -d`.
 5. Выполните `docker compose logs unifork`. Сертификат шлюза самоподписанный, поэтому в журнале будет его отпечаток: `set UNIFORK_CONTROLLER_FINGERPRINT=…`. Добавьте эту строку в `unifork.env` и снова выполните `docker compose up -d`.
 6. Откройте `https://<хост>:4188`, примите самоподписанный сертификат и войдите как `admin` со своим паролем.

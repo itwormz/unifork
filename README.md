@@ -67,6 +67,8 @@ UniFork shows on one map which devices go to which destinations and through whic
    UNIFORK_ADMIN_PASSWORD_HASH=$argon2id$v=19$m=19456,t=2,p=1$…
    ```
 
+   Don't name the file `.env`: Docker Compose reads `.env` itself to fill in `$` variables in the Compose file, and warns that `argon2id`, `v` and `m` are not set.
+
 4. Start UniFork with the [Docker Compose file](#-docker) below: `docker compose up -d`.
 5. Run `docker compose logs unifork`. The gateway's certificate is self-signed, so the log names its fingerprint: `set UNIFORK_CONTROLLER_FINGERPRINT=…`. Add that line to `unifork.env` and run `docker compose up -d` again.
 6. Open `https://<host>:4188`, accept the self-signed certificate, and sign in as `admin` with your password.
