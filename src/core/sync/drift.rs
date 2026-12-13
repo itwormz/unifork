@@ -431,34 +431,45 @@ fn keep_draft(
             .collect::<BTreeSet<_>>()
     };
     let draft_addresses = if values(&entry.addresses) == values(&entry.applied_addresses) {
-        // The list itself follows the router; comments the draft wrote stay.
+        // The list itself follows the router; what the draft wrote about an
+        // address stays.
         applied_addresses
             .iter()
-            .map(|e| AddressEntry {
-                comment: drafted_comment(entry, &e.value).unwrap_or_else(|| e.comment.clone()),
-                ..e.clone()
-            })
+            .map(|e| with_drafted_note(entry, e))
             .collect()
     } else {
         entry.addresses.clone()
-    };
-    let noted = |list: &[AddressEntry]| {
-        list.iter()
-            .map(|e| (e.value.clone(), e.comment.clone()))
-            .collect::<BTreeSet<_>>()
     };
     let gone = merged == *new && noted(&draft_addresses) == noted(applied_addresses);
     repo.save_destination_draft(Some(new.id), merged, draft_addresses)?;
     Ok(gone)
 }
 
-/// The comment the draft gave `value`, when it differs from the applied one.
-fn drafted_comment(entry: &DestinationEntry, value: &AddressValue) -> Option<String> {
-    let drafted = entry.addresses.iter().find(|e| e.value == *value)?;
+/// The addresses with what people wrote about them.
+fn noted(list: &[AddressEntry]) -> BTreeSet<(&AddressValue, (&str, Option<&str>))> {
+    list.iter().map(|e| (&e.value, note(e))).collect()
+}
+
+/// What people write about an address: its comment and the domain it is
+/// watched through.
+fn note(entry: &AddressEntry) -> (&str, Option<&str>) {
+    (&entry.comment, entry.watch_domain.as_deref())
+}
+
+/// `adopted` with the note the draft gave its address, where the draft
+/// changed the applied one.
+fn with_drafted_note(entry: &DestinationEntry, adopted: &AddressEntry) -> AddressEntry {
+    let value = &adopted.value;
+    let drafted = entry.addresses.iter().find(|e| e.value == *value);
     let applied = entry.applied_addresses.iter().find(|e| e.value == *value);
-    applied
-        .is_none_or(|a| a.comment != drafted.comment)
-        .then(|| drafted.comment.clone())
+    match drafted {
+        Some(d) if applied.is_none_or(|a| note(a) != note(d)) => AddressEntry {
+            comment: d.comment.clone(),
+            watch_domain: d.watch_domain.clone(),
+            ..adopted.clone()
+        },
+        _ => adopted.clone(),
+    }
 }
 
 /// `draft` with every field it left as `old` taken from `new`. The kind, its
@@ -1001,7 +1012,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_drafted_comment_outlives_a_router_change_of_the_list() {
+    async fn a_drafted_note_outlives_a_router_change_of_the_list() {
         let service = service();
         let d = fixed(&service).await;
         service
@@ -1014,6 +1025,7 @@ mod tests {
                     .unwrap();
                 let mut addresses = manual(&["192.0.2.10"]);
                 addresses[0].comment = "office".into();
+                addresses[0].watch_domain = Some("office.example.com".into());
                 repo.save_destination_draft(Some(d), destination, addresses)?;
                 Ok(())
             })
@@ -1035,11 +1047,14 @@ mod tests {
         let drafted: BTreeMap<_, _> = entry
             .addresses
             .iter()
-            .map(|e| (e.value.clone(), e.comment.as_str()))
+            .map(|e| (e.value.clone(), note(e)))
             .collect();
         assert_eq!(
             drafted,
-            BTreeMap::from([(value("192.0.2.10"), "office"), (value("198.51.100.1"), "")])
+            BTreeMap::from([
+                (value("192.0.2.10"), ("office", Some("office.example.com"))),
+                (value("198.51.100.1"), ("", None)),
+            ])
         );
     }
 
