@@ -174,22 +174,21 @@ pub fn of_effective(model: &EffectiveModel, state: &RouterState) -> Vec<Overlap>
             if tracked && entry.resolved.is_none() && live.is_none() {
                 return None;
             }
+            // Apply leaves a hand-edited rule alone until the user's choice:
+            // the router's rule stands, whatever the draft.
+            if let Some(live) = live.filter(|live| hand_edit(entry, live).is_some()) {
+                return live_side(entry, live);
+            }
             let exit = desired_exit(destination, live, state);
             let sources = members_of(destination, &groups);
             let (addresses, resolved) = (&entry.addresses, entry.resolved.as_ref());
-            let mut side = Side::of(
+            Side::of(
                 Cow::Borrowed(destination),
                 sources,
                 addresses,
                 resolved,
                 exit,
-            )?;
-            // Apply leaves a hand-edited list alone until the user's choice:
-            // the router's list stands.
-            if let Some((values, ..)) = live.and_then(|live| hand_edit(entry, live)) {
-                side.addresses = held(values, &side.addresses);
-            }
-            Some(side)
+            )
         })
         .collect();
     find(&sides, &state.clients)
@@ -202,48 +201,51 @@ pub fn of_applied(model: &EffectiveModel, state: &RouterState) -> Vec<Overlap> {
     let sides: Vec<Side<'_>> = model
         .destinations
         .values()
-        .filter_map(|entry| {
-            let applied = entry.stored.applied.as_ref()?;
-            let live = live_rule(state, entry)?;
-            let mut destination = applied.clone();
-            destination.enabled = live.enabled;
-            match &live.target {
-                RuleTarget::Addresses { ports, .. } => {
-                    if !matches!(
-                        destination.kind,
-                        DestinationKind::Domains | DestinationKind::List
-                    ) {
-                        destination.kind = DestinationKind::Addresses;
-                    }
-                    destination.ports = ports.clone();
-                }
-                RuleTarget::RouterDomains { domains, ports } => {
-                    destination.kind = DestinationKind::RouterDomains;
-                    destination.domains = domains.clone();
-                    destination.ports = ports.clone();
-                }
-                RuleTarget::Everything => destination.kind = DestinationKind::Everything,
-                // What such a rule catches is not known.
-                RuleTarget::Unsupported { .. } => return None,
-            }
-            let (addresses, synced) = (&entry.applied_addresses, entry.synced.as_ref());
-            let exit = Some(live.exit.clone());
-            let mut side = Side::of(
-                Cow::Owned(destination),
-                vec![&live.sources],
-                addresses,
-                synced,
-                exit,
-            )?;
-            // The router's list counts, a hand edit included; what is stored
-            // only names its addresses.
-            if let RuleTarget::Addresses { values, .. } = &live.target {
-                side.addresses = held(values, &side.addresses);
-            }
-            Some(side)
-        })
+        .filter_map(|entry| live_side(entry, live_rule(state, entry)?))
         .collect();
     find(&sides, &state.clients)
+}
+
+/// The side of `entry` as the router has its rule `live`: the addresses it
+/// holds named as the version it was written with names them.
+fn live_side<'a>(entry: &'a DestinationEntry, live: &'a RouterRule) -> Option<Side<'a>> {
+    let applied = entry.stored.applied.as_ref()?;
+    let mut destination = applied.clone();
+    destination.enabled = live.enabled;
+    match &live.target {
+        RuleTarget::Addresses { ports, .. } => {
+            if !matches!(
+                destination.kind,
+                DestinationKind::Domains | DestinationKind::List
+            ) {
+                destination.kind = DestinationKind::Addresses;
+            }
+            destination.ports = ports.clone();
+        }
+        RuleTarget::RouterDomains { domains, ports } => {
+            destination.kind = DestinationKind::RouterDomains;
+            destination.domains = domains.clone();
+            destination.ports = ports.clone();
+        }
+        RuleTarget::Everything => destination.kind = DestinationKind::Everything,
+        // What such a rule catches is not known.
+        RuleTarget::Unsupported { .. } => return None,
+    }
+    let (addresses, synced) = (&entry.applied_addresses, entry.synced.as_ref());
+    let exit = Some(live.exit.clone());
+    let mut side = Side::of(
+        Cow::Owned(destination),
+        vec![&live.sources],
+        addresses,
+        synced,
+        exit,
+    )?;
+    // The router's list counts, a hand edit included; what is stored
+    // only names its addresses.
+    if let RuleTarget::Addresses { values, .. } = &live.target {
+        side.addresses = held(values, &side.addresses);
+    }
+    Some(side)
 }
 
 /// `values` as entries: the known one of each, else a bare address.
@@ -1142,6 +1144,37 @@ mod tests {
                 holding("r2", "wan", mac(), "203.0.113.1"),
             ]);
             assert_eq!(of_effective(&model, &on_router).len(), 1);
+        }
+
+        #[test]
+        fn the_preview_keeps_a_hand_edited_rule_whatever_the_draft() {
+            let mut tracked = destination(1, DestinationKind::Domains, 1, "wg");
+            tracked.domains = vec!["video.example.com".into()];
+            let mut edited = entry(tracked.clone(), &["203.0.113.5"], Some("r1"));
+            let hash = crate::core::source::SourceConfig::of(&tracked)
+                .unwrap()
+                .hash();
+            for version in [&mut edited.synced, &mut edited.applied_resolved] {
+                version.as_mut().unwrap().config_hash = hash.clone();
+            }
+            // The draft would catch all traffic, but Apply waits for the choice.
+            edited.stored.draft = Some(crate::store::Draft::Upsert(Destination {
+                kind: DestinationKind::Everything,
+                ..tracked
+            }));
+            let model = model_of(vec![
+                edited,
+                entry(
+                    destination(2, DestinationKind::Domains, 2, "wan"),
+                    &["203.0.113.2"],
+                    Some("r2"),
+                ),
+            ]);
+            let on_router = state(vec![
+                holding("r1", "wg", lan(), "203.0.113.1"),
+                holding("r2", "wan", mac(), "203.0.113.2"),
+            ]);
+            assert_eq!(of_effective(&model, &on_router), []);
         }
 
         #[test]
