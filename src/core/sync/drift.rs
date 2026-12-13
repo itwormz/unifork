@@ -15,7 +15,7 @@ use serde::Serialize;
 
 use crate::{
     core::{
-        CoreError, ItemResult, Service,
+        CoreError, Service,
         events::{self, kind},
         import::{import_new_rules, is_placeholder, joinable_groups, rule_name},
         ipcheck::CHECK_RULE,
@@ -23,6 +23,8 @@ use crate::{
             DestinationEntry, EffectiveModel, hand_edit, normalized, rule_names, sources_of,
             target_of,
         },
+        reason::Reason,
+        sync::Synced,
     },
     driver::{DriverError, RouterDriver, RouterRule, RouterState, RuleTarget},
     fetch::Fetcher,
@@ -785,7 +787,9 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             Kept::NoEdit => return Err(CoreError::NoHandEdit),
             Kept::Moved => return Err(CoreError::Driver(DriverError::Conflict)),
         };
-        self.watch().hand_edits.as_mut().map(|s| s.remove(&id));
+        if let Some(seen) = self.watch().hand_edits.as_mut() {
+            seen.remove(&id);
+        }
         self.record(
             now,
             Level::Info,
@@ -825,24 +829,24 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         if edit.revision != revision {
             return Err(CoreError::Driver(DriverError::Conflict));
         }
-        let report = self.sync_locked(id, Some(&edit)).await;
+        let synced = self.sync_one(id, Some(&edit)).await;
         self.refresh();
-        let report = report?;
-        match report.items.first().map(|(_, result)| result) {
-            Some(ItemResult::Applied) => {}
-            Some(ItemResult::Skipped(reasons)) => {
-                let reasons: Vec<String> = reasons.iter().map(|r| r.to_string()).collect();
-                return Err(CoreError::Store(StoreError::Invalid(reasons.join("; "))));
-            }
-            Some(ItemResult::Conflict) => {
+        match synced? {
+            Synced::Done => {}
+            // The rule went away or changed shape since the look the notice
+            // was for: the same as a newer revision of it.
+            Synced::Moved | Synced::Skipped(Reason::ChangedOnRouter) => {
                 return Err(CoreError::Driver(DriverError::Conflict));
             }
-            Some(ItemResult::Failed(text)) => {
-                return Err(CoreError::Store(StoreError::Invalid(text.clone())));
+            Synced::Skipped(reason) => {
+                return Err(CoreError::Store(StoreError::Invalid(reason.to_string())));
             }
-            None => return Err(CoreError::NoHandEdit),
+            Synced::Failed(e) => return Err(e),
+            Synced::Nothing => return Err(CoreError::NoHandEdit),
         }
-        self.watch().hand_edits.as_mut().map(|s| s.remove(&id));
+        if let Some(seen) = self.watch().hand_edits.as_mut() {
+            seen.remove(&id);
+        }
         self.record(
             now,
             Level::Info,
@@ -862,7 +866,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        core::reason::Reason,
+        core::ItemResult,
         core::{
             plan::EffectiveModel,
             sync::tests::{
@@ -1531,6 +1535,40 @@ mod tests {
         assert_eq!(targets(&rule), set(&["192.0.2.1"]));
         assert!(matches!(&rule.target, RuleTarget::Addresses { ports, .. } if *ports == web));
         assert_eq!(rule.name, "Renamed by hand");
+    }
+
+    #[tokio::test]
+    async fn a_refused_write_of_the_tracked_addresses_keeps_its_class() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let revision = shown(&service, d).await;
+        let down = DriverError::Unavailable("down".into());
+        service.driver().fail_next(FakeOp::Update, down.clone());
+
+        let result = service.restore_tracking(d, revision, NOW + 10).await;
+
+        assert!(
+            matches!(&result, Err(CoreError::Driver(e)) if *e == down),
+            "{result:?}"
+        );
+        assert!(!hand_edits(&model(&service).await, &service.driver().state()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_rule_gone_before_the_tracked_addresses_go_back_is_a_conflict() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let revision = shown(&service, d).await;
+        let rule = rule_id(&service, d).await;
+        // Gone between the choice's look and the sync's.
+        service.driver().external_delete_after_next_read(&rule);
+
+        let result = service.restore_tracking(d, revision, NOW + 10).await;
+
+        assert!(
+            matches!(result, Err(CoreError::Driver(DriverError::Conflict))),
+            "{result:?}"
+        );
     }
 
     #[tokio::test]

@@ -95,7 +95,10 @@ export interface HandEdit {
   /** Some of the tracked addresses the router lacks, and how many there are. */
   removed: string[];
   removed_count: number;
-  /** The rule's revision on the router the edit was seen in: a choice is about this look. */
+  /**
+   * Opaque token for the exact look the notice was shown for: the rule's revision
+   * on the router and the tracked version. Send it back unchanged with a choice.
+   */
   revision: string;
 }
 

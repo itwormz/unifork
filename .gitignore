@@ -17,3 +17,8 @@
 AGENTS.local.md
 /ui/node_modules
 /ui/dist
+# Coverage and mutation testing output
+*.profraw
+*.profdata
+lcov.info
+/mutants.out*/

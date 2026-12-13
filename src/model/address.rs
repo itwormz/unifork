@@ -344,4 +344,23 @@ mod tests {
         assert!(Ports::parse("9-8").is_err());
         assert!(Ports::parse("70000").is_err());
     }
+
+    #[test]
+    fn ports_overlap_when_a_port_is_in_both() {
+        let ports = |text: &str| Ports::parse(text).unwrap();
+        for (a, b, both) in [
+            ("", "443", true),
+            ("443", "", true),
+            ("443", "443", true),
+            ("443", "80", false),
+            ("8000-8010", "8010", true),
+            ("8000-8010", "7999", false),
+            ("8000-8010", "8011-9000", false),
+            ("80, 8000-8010", "7000-8000", true),
+            ("80, 443", "22, 8080", false),
+        ] {
+            assert_eq!(ports(a).overlaps(&ports(b)), both, "{a:?} and {b:?}");
+            assert_eq!(ports(b).overlaps(&ports(a)), both, "{b:?} and {a:?}");
+        }
+    }
 }
