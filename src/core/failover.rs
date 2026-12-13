@@ -98,14 +98,23 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 return;
             }
         }
-        let _guard = self.lock_write().await;
+        let guard = self.lock_write().await;
+        // A pass that moved no rule must not tell later steps of this look
+        // that the router changed under their read: drift would skip every look.
+        if !self.failover_locked(now, state).await {
+            guard.release_unwritten();
+        }
+    }
+
+    /// The pass under the write lock. Returns whether the router was written.
+    async fn failover_locked(&self, now: Timestamp, state: &RouterState) -> bool {
         // The peek above held no lock, so an apply or edit may have changed
         // the model since: judge on a fresh load.
         let model = match self.store.read(EffectiveModel::load).await {
             Ok(model) => model,
             Err(error) => {
                 eprintln!("failover: {error}");
-                return;
+                return false;
             }
         };
         let caps = self.driver.capabilities();
@@ -117,7 +126,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         // rules: a conflict or a switch judged on `state` could be false.
         if self.write_count() != read_at_write {
             self.forget_ineligible(&model);
-            return;
+            return false;
         }
         let pass = Pass {
             now,
@@ -134,6 +143,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         if wrote {
             self.refresh();
         }
+        wrote
     }
 
     /// Drops the watch notes of destinations that no longer take part, so

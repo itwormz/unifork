@@ -581,13 +581,20 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
     /// Follows what changed on the router since UniFork wrote it, as `state`
     /// shows it, and journals each new hand edit of tracked addresses once.
     /// Hand edits present at the first look are not journaled. Skipped when a
-    /// write finished after `state` was read: the rules may have moved since.
+    /// write finished after `state` was read: the rules may have moved since,
+    /// so neither a miss nor a hand edit seen in it counts.
     pub async fn note_drift(&self, now: Timestamp, state: &RouterState) {
         let read_at = self.watch().read_at_write;
+        let guard = self.lock_write().await;
+        if self.write_count() != read_at {
+            guard.release_unwritten();
+            return;
+        }
         let model = match self.store.read(EffectiveModel::load).await {
             Ok(model) => model,
             Err(error) => {
                 eprintln!("drift: {error}");
+                guard.release_unwritten();
                 return;
             }
         };
@@ -601,10 +608,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             twice
         };
         if drift.changed.is_empty() && gone.is_empty() && drift.new.is_empty() {
-            return;
-        }
-        let _guard = self.lock_write().await;
-        if self.write_count() != read_at {
+            guard.release_unwritten();
             return;
         }
         // The drafts are read again inside the write: an edit since must not be lost.
@@ -620,6 +624,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 take(repo, &model, &state, &drift, &gone, now)
             })
             .await;
+        drop(guard);
         match lines {
             Ok(lines) => {
                 for (level, kind, object, params, text) in lines {
@@ -1150,6 +1155,67 @@ mod tests {
         });
 
         assert!(hand_edits(&model(&service).await, &service.driver().state()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_failover_pass_that_moves_no_rule_leaves_the_look_valid() {
+        let service = service();
+        let d = fixed(&service).await;
+        service
+            .store()
+            .write(move |repo| {
+                repo.save_routing(
+                    d,
+                    BTreeSet::from([GroupId(1)]),
+                    vec![ExitId("vpn".into()), ExitId("wan".into())],
+                    true,
+                    false,
+                )
+            })
+            .await
+            .unwrap();
+        apply_all(&service).await;
+        let rule = rule_id(&service, d).await;
+        service
+            .driver()
+            .external_edit(&rule, |r| r.name = "Office".into());
+
+        let state = service.observe(NOW).await.expect("router read");
+        service.failover(NOW, &state).await;
+        service.note_drift(NOW, &state).await;
+
+        assert_eq!(applied(&service, d).await.name, "Office");
+    }
+
+    #[tokio::test]
+    async fn a_miss_in_a_read_a_write_overtook_does_not_count() {
+        let service = service();
+        let d = fixed(&service).await;
+        let rule = rule_id(&service, d).await;
+        service.driver().external_delete(&rule);
+
+        let stale = service.observe(NOW).await.expect("router read");
+        drop(service.lock_write().await);
+        service.note_drift(NOW, &stale).await;
+        look(&service, NOW + 10).await;
+        assert!(applied(&service, d).await.enabled, "one valid miss so far");
+
+        look(&service, NOW + 20).await;
+        assert!(!applied(&service, d).await.enabled);
+    }
+
+    #[tokio::test]
+    async fn a_hand_edit_in_a_read_a_write_overtook_is_not_journaled() {
+        let service = service();
+        hand_edited(&service).await;
+
+        let stale = service.observe(NOW + 10).await.expect("router read");
+        drop(service.lock_write().await);
+        service.note_drift(NOW + 10, &stale).await;
+        assert!(!kinds(&service).await.iter().any(|k| k == kind::HAND_EDIT));
+
+        look(&service, NOW + 20).await;
+        assert!(kinds(&service).await.iter().any(|k| k == kind::HAND_EDIT));
     }
 
     #[test]
