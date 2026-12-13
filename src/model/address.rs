@@ -255,6 +255,30 @@ impl Span {
     }
 }
 
+/// The addresses `a` and `b` both hold, if any: one of them when it lies
+/// within the other, else the range they share.
+pub fn shared(a: &AddressValue, b: &AddressValue) -> Option<AddressValue> {
+    let (x, y) = (Span::of(a)?, Span::of(b)?);
+    if !x.intersects(&y) {
+        return None;
+    }
+    if x.within(&y) {
+        return Some(a.clone());
+    }
+    if y.within(&x) {
+        return Some(b.clone());
+    }
+    let ip = |bits: u128| match x.v4 {
+        // An IPv4 span holds 32-bit values only.
+        true => IpAddr::from(std::net::Ipv4Addr::from(bits as u32)),
+        false => IpAddr::from(std::net::Ipv6Addr::from(bits)),
+    };
+    Some(AddressValue::Range(
+        ip(x.low.max(y.low)),
+        ip(x.high.min(y.high)),
+    ))
+}
+
 /// Calls `each(i, j)` for the pairs where `a[i]` and `b[j]` hold an address
 /// in common, until it breaks. Both lists are swept sorted by start, so long
 /// lists stay cheap, and no pair is kept.
@@ -294,6 +318,33 @@ pub fn overlapping_pairs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_two_addresses_share() {
+        let value = |text| AddressValue::parse(text).unwrap();
+        let shared = |a, b| shared(&value(a), &value(b)).map(|v| v.to_string());
+        assert_eq!(
+            shared("11.5.0.0/24", "11.5.0.7"),
+            Some("11.5.0.7/32".into())
+        );
+        assert_eq!(
+            shared("11.5.0.7", "11.5.0.0/24"),
+            Some("11.5.0.7/32".into())
+        );
+        assert_eq!(
+            shared("11.5.0.0/24", "11.5.0.0/24"),
+            Some("11.5.0.0/24".into())
+        );
+        assert_eq!(
+            shared("11.5.0.0-11.5.0.9", "11.5.0.5-11.5.0.20"),
+            Some("11.5.0.5-11.5.0.9".into())
+        );
+        assert_eq!(
+            shared("2001:db8::/127", "2001:db8::1-2001:db8::5"),
+            Some("2001:db8::1-2001:db8::1".into())
+        );
+        assert_eq!(shared("11.5.0.0/24", "11.5.1.0/24"), None);
+    }
 
     #[test]
     fn address_parses_cidr_range_and_host() {

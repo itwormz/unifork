@@ -23,6 +23,7 @@ use crate::{
     model::{
         AddressEntry, AddressValue, Destination, DestinationId, DestinationKind, ExitId, Group,
         GroupId, Level, Mac, Members, NetworkId, Origin, Resolution, Timestamp, overlapping_pairs,
+        shared,
     },
 };
 
@@ -608,8 +609,8 @@ fn shared_addresses(a: &[Cow<'_, AddressEntry>], b: &[Cow<'_, AddressEntry>]) ->
         let pair = [&*a[i], &*b[j]];
         let named: Vec<&str> = pair.iter().filter_map(|e| domain_of(e)).collect();
         if named.is_empty() {
-            for e in pair {
-                sample(&mut addresses, e.value.to_string());
+            if let Some(common) = shared(&pair[0].value, &pair[1].value) {
+                sample(&mut addresses, common.to_string());
             }
         } else {
             for domain in named {
@@ -1245,6 +1246,25 @@ mod tests {
         ]);
         assert_eq!(overlaps[0].winner, Some(DestinationId(2)));
         assert_eq!(overlaps[0].why, Some(Why::DeviceOverAll));
+    }
+
+    #[test]
+    fn a_network_and_a_host_in_it_share_only_the_host() {
+        let typed = |a: &str| AddressEntry {
+            origin: Origin::Manual,
+            ..from("x", a)
+        };
+        let overlaps = find_in(&[
+            (
+                destination(1, DestinationKind::Addresses, 1, "wg"),
+                vec![typed("203.0.113.0/24")],
+            ),
+            (
+                destination(2, DestinationKind::Addresses, 2, "wan"),
+                vec![typed("203.0.113.7")],
+            ),
+        ]);
+        assert_eq!(overlaps[0].addresses, ["203.0.113.7/32"]);
     }
 
     #[test]

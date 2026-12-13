@@ -12,7 +12,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-pub use address::{AddressValue, IpNet, PortSpec, Ports, overlapping_pairs};
+pub use address::{AddressValue, IpNet, PortSpec, Ports, overlapping_pairs, shared};
 pub use guard::{Candidate, GuardContext, guard, sharp_change};
 pub use source::{
     DomainMoved, DropReason, Dropped, NewResolution, RefreshSettings, RefreshStatus, Resolution,
