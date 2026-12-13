@@ -152,7 +152,7 @@ See the [UniFi compatibility report](docs/compatibility.md).
 
 ## 🛠️ Development
 
-Build the UI with Node.js 22 or later, then the binary with a current Rust toolchain. Cargo embeds `ui/dist` into the binary.
+Build the UI with Node.js 26 or later, then the binary with a current Rust toolchain. Cargo embeds `ui/dist` into the binary.
 
 ```sh
 (cd ui && npm ci && npm run build)
