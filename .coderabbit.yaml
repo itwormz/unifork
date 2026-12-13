@@ -62,10 +62,14 @@ reviews:
     autofix:
       enabled: false
 
+  # Reviews run only on PRs labelled coderabbit-ready. Release PRs get the label
+  # from release-pr.yml, so every release is reviewed; other PRs, to main or dev,
+  # are labelled by hand when they are worth a review.
   auto_review:
     enabled: false
     base_branches:
       - "^main$"
+      - "^dev$"
     labels:
       - "coderabbit-ready"
     drafts: false

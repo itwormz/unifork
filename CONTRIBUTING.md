@@ -28,6 +28,7 @@ privately through the [security policy](SECURITY.md).
    Use synthetic fixtures and screenshots. Leave version bumps and release
    notes to the maintainer.
 5. Describe the user-facing change, the checks run, and the platforms tested.
+6. CodeRabbit reviews a pull request once it has the `coderabbit-ready` label.
 
 ## Interface text and translations
 
@@ -71,7 +72,8 @@ router state, addresses, credentials, and build output out of commits.
 2. Run **Prepare or tag release** in GitHub Actions, select `dev`, and enter
    a stable version such as `0.0.2` without the `v` prefix. The workflow
    updates the Cargo and npm versions, dates the changelog entry in UTC, and
-   opens `release/v<version>` against `main`.
+   opens `release/v<version>` against `main` with the `coderabbit-ready`
+   label, so CodeRabbit reviews every release.
 3. Review the release PR, wait for the required checks, and merge it into
    `main`. The same workflow then checks the merged versions and changelog,
    tags the merge commit as `v<version>`, and pushes the tag with
