@@ -174,7 +174,8 @@ impl Drift {
                 continue;
             };
             let mut fields = BTreeSet::new();
-            if !names.gave(id, destination, &live.name) {
+            // The name adoption would store: a blank one is named by its id.
+            if !names.gave(id, destination, &rule_name(live)) {
                 fields.insert(Field::Name);
             }
             if live.enabled != destination.enabled {
@@ -844,6 +845,23 @@ mod tests {
             .unwrap();
         apply_all(service).await;
         d
+    }
+
+    #[tokio::test]
+    async fn a_name_blanked_on_the_router_is_taken_once() {
+        let service = service();
+        let d = fixed(&service).await;
+        let rule = rule_id(&service, d).await;
+        service
+            .driver()
+            .external_edit(&rule, |r| r.name = String::new());
+
+        look(&service, NOW).await;
+        assert_eq!(applied(&service, d).await.name, format!("Rule {}", rule.0));
+        let before = kinds(&service).await.len();
+        look(&service, LATER).await;
+
+        assert_eq!(kinds(&service).await.len(), before, "nothing new to take");
     }
 
     #[tokio::test]
