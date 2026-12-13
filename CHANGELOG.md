@@ -9,24 +9,24 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- UniFork follows rules changed outside it, by hand or by another UniFork: an edited rule is taken into UniFork (a draft keeps only what it changed itself, and a draft the router already carries is taken as applied), a deleted rule turns its destination off, a new rule is imported. Each is written to the journal once.
-- A hand edit of the addresses UniFork tracks by domains or a list waits for a choice: the map marks the destination, the top bar counts what needs a decision, and the destination overview tells both lists with two choices, to keep the router's addresses as a fixed list or to write the tracked ones back. Until then the router's list stands.
-- Overlap warnings: when two destinations send the same devices' traffic for the same addresses through different exits, the map marks both, the destination overview shows who, what and where it is likely to go, and the plan warns before applying. UniFi does not document which rule wins, so the forecast follows the observed order (a device rule over a network rule, addresses over domains) and says so; for equal rules it says the router decides. Each new overlap of applied rules is written to the journal once.
+- UniFork follows rule changes made outside it, by hand or from another UniFork: an edited rule is adopted (a draft keeps only its own changes), a deleted rule turns its destination off, and a new rule is imported. Each change is written to the journal once.
+- A hand edit of addresses that UniFork tracks from domains or a list waits for your choice: keep the router's addresses as a fixed list, or write the tracked ones back. Until then the router's list stands. The map marks the destination, and the top bar counts open decisions.
+- Overlap warnings: when two destinations send the same devices to the same addresses through different exits, the map marks both, the overview shows which rule likely wins, and the plan warns before applying. UniFi does not document which rule wins, so the forecast says "likely". Each new overlap of applied rules is written to the journal once.
 
 ### Changed
 
-- English is the default language: the interface opens in Russian only for a Russian browser, and the server writes its journal, logs, plan titles and messages in English. The journal is shown in the interface's language; entries written before this release keep their Russian text.
-- The gateway settings are named after the controller: `UNIFORK_URL` is now `UNIFORK_CONTROLLER_URL`, `UNIFORK_TOKEN` is `UNIFORK_CONTROLLER_API_KEY` and `UNIFORK_CA_FILE` is `UNIFORK_CONTROLLER_CA_FILE`. The old names still work and log a warning.
-- The UniFork device in router settings is picked in one field that filters the list as you type, by name, IP or MAC.
-- Dependencies are updated to their latest compatible releases, among them the DNS resolver (hickory 0.26), the Svelte and Vite toolchain and the Docker base images.
-- TLS, hashes and randomness come from aws-lc-rs instead of ring, and connections offer the post-quantum key exchange X25519MLKEM768 first; servers without it fall back to X25519.
+- English is the default language. The interface opens in Russian only for a Russian browser, and the server writes the journal, logs and messages in English. Older journal entries keep their Russian text.
+- The controller settings are renamed: `UNIFORK_URL` is now `UNIFORK_CONTROLLER_URL`, `UNIFORK_TOKEN` is `UNIFORK_CONTROLLER_API_KEY`, and `UNIFORK_CA_FILE` is `UNIFORK_CONTROLLER_CA_FILE`. The old names still work and log a warning.
+- The UniFork device in router settings is picked in one field that filters by name, IP or MAC as you type.
+- TLS, hashes and randomness use aws-lc-rs instead of ring. TLS connections offer the post-quantum key exchange X25519MLKEM768 first and fall back to X25519.
+- Dependencies are updated, among them reqwest 0.13, hickory-resolver 0.26, rusqlite 0.44 (SQLite 3.55) and argon2 0.6. Existing password hashes keep working. Building from source needs Node.js 26.
 
 ### Fixed
 
-- On the map, the trash of a link lies above all the lines and shows on one link at a time; pointing at it lights that link in red and fades the rest, and its tooltip names both ends, so it is plain which link it removes.
-- A discard the router refuses names the destinations and says what to do: the router already runs those drafts, so applying them only records them in UniFork.
+- On the map, a link's trash icon sits above all the lines and shows for one link at a time. Pointing at it highlights the link it removes, and its tooltip names both ends.
+- When the router refuses a discard, the message names the destinations and says what to do: those drafts already run on the router, so applying them only records them in UniFork.
 - Checking the IP of one VPN right after another no longer shows the previous VPN's address.
-- Long lists in the destination and group overviews (domains, networks, devices) show one item per line and fold after five, instead of a cut-off single line.
+- Long lists in the destination and group overviews show one item per line and fold after five, instead of a cut-off single line.
 
 ## [0.0.2] - 2026-12-12
 
