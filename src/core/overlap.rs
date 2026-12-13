@@ -227,6 +227,11 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
     /// rule's. One that goes away is news again if it comes back. The first
     /// look after start only sets the baseline.
     pub async fn note_overlaps(&self, now: Timestamp, state: &RouterState) {
+        // A write since `state` was read, a failover switch say, may have
+        // moved a rule's exit: the next look judges, against the same baseline.
+        if self.write_count() != self.watch().read_at_write {
+            return;
+        }
         let model = match self.store.read(EffectiveModel::load).await {
             Ok(model) => model,
             Err(error) => {
@@ -765,6 +770,33 @@ mod tests {
                 .into_iter()
                 .filter(|e| e.kind == kind::OVERLAP)
                 .collect()
+        }
+
+        #[tokio::test]
+        async fn a_look_a_write_overtook_journals_no_overlap() {
+            let core = Service::new(
+                FakeDriver::new(state()),
+                FakeFetcher::new(),
+                Store::open_memory(),
+            );
+            let lan = Members::some([NetworkId("lan".into())], []).unwrap();
+            let mac = Members::some([], [Mac::parse(MAC).unwrap()]).unwrap();
+            let first = destination(1, DestinationKind::Domains, 0, "wg");
+            applied(&core, first, lan, video()).await;
+            let seen = core.observe(10).await.unwrap();
+            core.note_overlaps(10, &seen).await;
+            let second = destination(2, DestinationKind::Domains, 0, "wan");
+            applied(&core, second, mac, video()).await;
+            let stale = core.observe(20).await.unwrap();
+            // A failover switch, say, between the read and the overlaps.
+            drop(core.lock_write().await);
+
+            core.note_overlaps(20, &stale).await;
+
+            assert_eq!(overlap_events(&core).await, []);
+            let fresh = core.observe(30).await.unwrap();
+            core.note_overlaps(30, &fresh).await;
+            assert_eq!(overlap_events(&core).await.len(), 1, "still news");
         }
 
         #[tokio::test]
