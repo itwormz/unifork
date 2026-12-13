@@ -31,8 +31,9 @@ use unifork::{
     web::{App, Auth},
 };
 
-/// Argon2id PHC hash of a synthetic test password; only its format matters here.
-pub const PASSWORD_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$Ql6Ky/Va8B5sDJnEMbDBzYzsOVQ8E3hVxLjL5wq0x2Y";
+/// A synthetic test password and its Argon2id PHC hash.
+pub const PASSWORD: &str = "correct horse battery staple";
+pub const PASSWORD_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$F8X/PsMH/vjnAKl4dB58Hg$yhJExw6O/wYbldVvydXtZaVJfvS1aj2A1TA9lW3npc4";
 pub const NOW: i64 = 1_700_000_000;
 
 pub fn temp_db() -> PathBuf {

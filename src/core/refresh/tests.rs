@@ -685,6 +685,26 @@ async fn unresolved_vpn_peer_fails_the_refresh() {
     assert!(saved.last_error.is_some());
 }
 
+/// A server name that resolves to no address leaves the guard as blind as one
+/// that does not resolve.
+#[tokio::test]
+async fn vpn_peer_with_no_addresses_fails_the_refresh() {
+    let service = service_with(FakeDriver::new(router_state("vpn.example.net")));
+    service
+        .fetcher()
+        .set_lookup("vpn.example.net", Ok((Vec::new(), 60)));
+    let d = add(&service, list(), Vec::new()).await;
+    serve_list(&service, "198.51.100.8\n192.0.2.1\n");
+
+    let outcome = service.refresh_destination(d.id, NOW).await.unwrap();
+
+    let RefreshOutcome::Failed(reason) = outcome else {
+        panic!("expected a failure, got {outcome:?}");
+    };
+    assert!(reason.contains("vpn.example.net: no addresses"), "{reason}");
+    assert!(current(&service, &d).await.is_none());
+}
+
 #[tokio::test]
 async fn watch_domain_reports_moved_address() {
     let service = service();

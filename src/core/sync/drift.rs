@@ -15,7 +15,7 @@ use serde::Serialize;
 
 use crate::{
     core::{
-        CoreError, ItemResult, Service,
+        CoreError, Service,
         events::{self, kind},
         import::{import_new_rules, is_placeholder, joinable_groups, rule_name},
         ipcheck::CHECK_RULE,
@@ -23,6 +23,8 @@ use crate::{
             DestinationEntry, EffectiveModel, hand_edit, normalized, rule_names, sources_of,
             target_of,
         },
+        reason::Reason,
+        sync::Synced,
     },
     driver::{DriverError, RouterDriver, RouterRule, RouterState, RuleTarget},
     fetch::Fetcher,
@@ -785,7 +787,9 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             Kept::NoEdit => return Err(CoreError::NoHandEdit),
             Kept::Moved => return Err(CoreError::Driver(DriverError::Conflict)),
         };
-        self.watch().hand_edits.as_mut().map(|s| s.remove(&id));
+        if let Some(seen) = self.watch().hand_edits.as_mut() {
+            seen.remove(&id);
+        }
         self.record(
             now,
             Level::Info,
@@ -825,24 +829,24 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         if edit.revision != revision {
             return Err(CoreError::Driver(DriverError::Conflict));
         }
-        let report = self.sync_locked(id, Some(&edit)).await;
+        let synced = self.sync_one(id, Some(&edit)).await;
         self.refresh();
-        let report = report?;
-        match report.items.first().map(|(_, result)| result) {
-            Some(ItemResult::Applied) => {}
-            Some(ItemResult::Skipped(reasons)) => {
-                let reasons: Vec<String> = reasons.iter().map(|r| r.to_string()).collect();
-                return Err(CoreError::Store(StoreError::Invalid(reasons.join("; "))));
-            }
-            Some(ItemResult::Conflict) => {
+        match synced? {
+            Synced::Done => {}
+            // The rule went away or changed shape since the look the notice
+            // was for: the same as a newer revision of it.
+            Synced::Moved | Synced::Skipped(Reason::ChangedOnRouter) => {
                 return Err(CoreError::Driver(DriverError::Conflict));
             }
-            Some(ItemResult::Failed(text)) => {
-                return Err(CoreError::Store(StoreError::Invalid(text.clone())));
+            Synced::Skipped(reason) => {
+                return Err(CoreError::Store(StoreError::Invalid(reason.to_string())));
             }
-            None => return Err(CoreError::NoHandEdit),
+            Synced::Failed(e) => return Err(e),
+            Synced::Nothing => return Err(CoreError::NoHandEdit),
         }
-        self.watch().hand_edits.as_mut().map(|s| s.remove(&id));
+        if let Some(seen) = self.watch().hand_edits.as_mut() {
+            seen.remove(&id);
+        }
         self.record(
             now,
             Level::Info,
@@ -862,7 +866,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        core::reason::Reason,
+        core::ItemResult,
         core::{
             plan::EffectiveModel,
             sync::tests::{
@@ -894,6 +898,10 @@ mod tests {
         let mut events = service.events(None, 100).await.unwrap();
         events.reverse();
         events.into_iter().map(|e| e.kind).collect()
+    }
+
+    async fn last_event(service: &TestService) -> crate::model::Event {
+        service.events(None, 1).await.unwrap().remove(0)
     }
 
     /// A fixed list of addresses for the LAN group through "vpn", applied.
@@ -957,7 +965,11 @@ mod tests {
             service.plan(NOW).await.unwrap().is_empty(),
             "nothing to write back"
         );
-        assert_eq!(kinds(&service).await.last().unwrap(), kind::RULE_CHANGED);
+        let line = last_event(&service).await;
+        assert_eq!(line.kind, kind::RULE_CHANGED);
+        assert_eq!(line.object, format!("destination:{}", d.0));
+        assert_eq!(line.params["name"], "Office");
+        assert_eq!(line.params["fields"], "name,kill_switch,exit,target");
 
         look(&service, NOW + 10).await;
         let changed = kinds(&service).await;
@@ -965,6 +977,50 @@ mod tests {
             changed.iter().filter(|k| *k == kind::RULE_CHANGED).count(),
             1
         );
+    }
+
+    #[tokio::test]
+    async fn ports_changed_by_hand_on_a_tracked_list_are_taken() {
+        let service = service();
+        let (d, _, _) = applied_once(&service).await;
+        let rule = rule_id(&service, d).await;
+        service.driver().external_edit(&rule, |r| {
+            if let RuleTarget::Addresses { ports, .. } = &mut r.target {
+                *ports = Ports::parse("443").unwrap();
+            }
+        });
+
+        look(&service, NOW).await;
+
+        assert_eq!(
+            applied(&service, d).await.ports,
+            Ports::parse("443").unwrap()
+        );
+        assert_eq!(last_event(&service).await.params["fields"], "ports");
+    }
+
+    #[tokio::test]
+    async fn sources_unknown_to_unifork_leave_the_groups_and_the_rest_is_taken() {
+        let service = service();
+        let d = fixed(&service).await;
+        let rule = rule_id(&service, d).await;
+        service.driver().external_edit(&rule, |r| {
+            r.name = "Office".into();
+            r.sources = Members::Some {
+                networks: BTreeSet::new(),
+                devices: BTreeSet::new(),
+            };
+        });
+
+        look(&service, NOW).await;
+
+        let destination = applied(&service, d).await;
+        assert_eq!(destination.groups, BTreeSet::from([GroupId(1)]));
+        assert_eq!(
+            destination.name, "Office",
+            "the rest of the change is taken"
+        );
+        assert_eq!(last_event(&service).await.params["fields"], "name");
     }
 
     #[tokio::test]
@@ -1075,6 +1131,11 @@ mod tests {
         let model = model(&service).await;
         let entry = &model.destinations[&d];
         assert!(entry.stored.draft.is_some(), "the comment is still a draft");
+        let line = last_event(&service).await;
+        assert_eq!(
+            line.params["variant"], "router",
+            "the draft is not on the router"
+        );
         let drafted: BTreeMap<_, _> = entry
             .addresses
             .iter()
@@ -1134,7 +1195,58 @@ mod tests {
         );
         assert_eq!(model.groups.len(), 1);
         assert!(service.plan(NOW).await.unwrap().is_empty());
-        assert_eq!(kinds(&service).await.last().unwrap(), kind::RULE_NEW);
+        let line = last_event(&service).await;
+        assert_eq!(line.kind, kind::RULE_NEW);
+        assert_eq!(line.object, format!("destination:{}", new[0].id.0));
+        assert_eq!(line.params["name"], "Made by hand");
+    }
+
+    /// Sources the router now names go to a group with exactly those members:
+    /// a new group the draft made for other members stays the draft's.
+    #[tokio::test]
+    async fn new_sources_skip_a_drafted_group_of_other_members() {
+        let service = service();
+        let d = fixed(&service).await;
+        let guests = service
+            .store()
+            .write(move |repo| {
+                let guests = repo.save_group_draft(None, "Guests".into(), members(&["guest"]))?;
+                let groups = BTreeSet::from([GroupId(1), guests]);
+                repo.save_routing(d, groups, vec![ExitId("vpn".into())], true, false)?;
+                Ok(guests)
+            })
+            .await
+            .unwrap();
+        let rule = rule_id(&service, d).await;
+        service
+            .driver()
+            .external_edit(&rule, |r| r.sources = members(&["lan", "guest"]));
+
+        look(&service, NOW).await;
+
+        let model = model(&service).await;
+        assert!(model.groups[&guests].applied.is_none(), "still a draft");
+        let joined = &applied(&service, d).await.groups;
+        assert!(!joined.contains(&guests), "{joined:?}");
+        let group = model.groups[joined.iter().next().unwrap()]
+            .effective()
+            .unwrap();
+        assert_eq!(group.members, members(&["lan", "guest"]));
+    }
+
+    #[tokio::test]
+    async fn the_ip_check_rule_is_not_imported() {
+        let service = service();
+        let d = fixed(&service).await;
+        let mut check = rule_of(&service, d).await;
+        check.id = None;
+        check.name = CHECK_RULE.into();
+        service.driver().create_rule(&check).await.unwrap();
+
+        look(&service, NOW).await;
+
+        assert_eq!(named(&service, CHECK_RULE).await, []);
+        assert!(!kinds(&service).await.iter().any(|k| k == kind::RULE_NEW));
     }
 
     /// The applied destinations named `name`.
@@ -1531,6 +1643,40 @@ mod tests {
         assert_eq!(targets(&rule), set(&["192.0.2.1"]));
         assert!(matches!(&rule.target, RuleTarget::Addresses { ports, .. } if *ports == web));
         assert_eq!(rule.name, "Renamed by hand");
+    }
+
+    #[tokio::test]
+    async fn a_refused_write_of_the_tracked_addresses_keeps_its_class() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let revision = shown(&service, d).await;
+        let down = DriverError::Unavailable("down".into());
+        service.driver().fail_next(FakeOp::Update, down.clone());
+
+        let result = service.restore_tracking(d, revision, NOW + 10).await;
+
+        assert!(
+            matches!(&result, Err(CoreError::Driver(e)) if *e == down),
+            "{result:?}"
+        );
+        assert!(!hand_edits(&model(&service).await, &service.driver().state()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_rule_gone_before_the_tracked_addresses_go_back_is_a_conflict() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let revision = shown(&service, d).await;
+        let rule = rule_id(&service, d).await;
+        // Gone between the choice's look and the sync's.
+        service.driver().external_delete_after_next_read(&rule);
+
+        let result = service.restore_tracking(d, revision, NOW + 10).await;
+
+        assert!(
+            matches!(result, Err(CoreError::Driver(DriverError::Conflict))),
+            "{result:?}"
+        );
     }
 
     #[tokio::test]

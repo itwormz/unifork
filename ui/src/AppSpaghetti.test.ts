@@ -44,7 +44,9 @@ async function clickLogo(logo: HTMLElement, count: number) {
 const off = () => screen.queryByRole("button", { name: t("spaghetti.off") });
 
 test("the unchanged logo activates after seven clicks in succession and the toast lasts five seconds", async () => {
-  const { logo, fetch } = await mount();
+  // Reduced motion: the noodles stand still, so the five seconds of the toast
+  // run its timer and not three hundred wobble frames.
+  const { logo, fetch } = await mount(true);
   for (const attribute of ["role", "tabindex", "title", "aria-label"]) expect(logo.hasAttribute(attribute)).toBe(false);
   expect(getComputedStyle(logo).cursor).not.toBe("pointer");
   expect(logo.hasAttribute("data-spaghetti")).toBe(false);

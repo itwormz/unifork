@@ -523,6 +523,46 @@ mod tests {
         assert_eq!(texts(&app).await.len(), 4);
     }
 
+    /// A refresh that did not go through is journaled with a fixed sentence; a
+    /// held one carries its reason's code for the UI.
+    #[tokio::test]
+    async fn failed_and_held_refreshes_are_journaled() {
+        let app = app();
+        let held = Reason::TooManyAddresses { count: 3, max: 2 };
+        let run = DueRun {
+            refreshed: vec![
+                (
+                    DestinationId(1),
+                    RefreshOutcome::Failed("PRIVATE-TEXT".into()),
+                ),
+                (
+                    DestinationId(2),
+                    RefreshOutcome::Held(crate::model::ResolutionId(7), held.clone()),
+                ),
+            ],
+            synced: Vec::new(),
+        };
+
+        app.log_run(&run, NOW).await;
+
+        let mut events = app.core().events(None, 10).await.unwrap();
+        events.reverse();
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert_eq!(events[0].object, "destination:1");
+        assert_eq!(events[0].text, "Refresh failed");
+        assert_eq!(events[0].params["variant"], "refresh_failed");
+        assert!(!format!("{:?}", events[0]).contains("PRIVATE-TEXT"));
+        assert_eq!(events[1].object, "destination:2");
+        assert_eq!(events[1].level, Level::Warn);
+        assert_eq!(events[1].params["variant"], "held");
+        assert_eq!(
+            events[1].text,
+            format!("New addresses await confirmation: {held}")
+        );
+        let codes: serde_json::Value = serde_json::from_str(&events[1].params["codes"]).unwrap();
+        assert_eq!(codes[0]["code"], held.code().0);
+    }
+
     /// A rule edited outside is journaled by the drift watch, not per sync.
     #[tokio::test]
     async fn a_sync_held_by_a_hand_edit_is_left_to_drift() {

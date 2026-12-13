@@ -412,3 +412,33 @@ impl UniFi {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn an_update_goes_only_to_the_rule_as_it_was_read() {
+        let read = json!({"_id": "r1", "description": "Office", "enabled": true});
+        let expected = revision(&read);
+        let id = RuleId("r1".into());
+
+        assert_eq!(
+            revision(&read.clone()),
+            expected,
+            "the same rule, the same revision"
+        );
+        assert!(find_fresh(std::slice::from_ref(&read), &id, &expected).is_ok());
+
+        let edited = json!({"_id": "r1", "description": "Office", "enabled": false});
+        let gone = json!({"_id": "r2", "description": "Office", "enabled": true});
+        for rules in [[edited], [gone]] {
+            assert!(matches!(
+                find_fresh(&rules, &id, &expected),
+                Err(DriverError::Conflict)
+            ));
+        }
+    }
+}

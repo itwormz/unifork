@@ -11,7 +11,8 @@ use axum::{
     http::{Method, Request, StatusCode, header},
 };
 use common::{
-    Harness, NOW, PASSWORD_HASH, cache_control, group_id, router_state, rule, send, temp_db,
+    Harness, NOW, PASSWORD, PASSWORD_HASH, cache_control, group_id, router_state, rule, send,
+    temp_db,
 };
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -58,6 +59,105 @@ async fn session_requires_login() {
     let h = Harness::persistent().await;
     let (status, _) = send(&h.router, Method::GET, "/api/v2/session", None, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// `POST /login` with a form body and an optional `Sec-Fetch-Site`.
+async fn sign_in(
+    h: &Harness,
+    user: &str,
+    password: &str,
+    site: Option<&str>,
+) -> axum::response::Response {
+    let form = format!("user={user}&password={}", password.replace(' ', "+"));
+    let mut request =
+        Request::post("/login").header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+    if let Some(site) = site {
+        request = request.header("sec-fetch-site", site);
+    }
+    let request = request.body(Body::from(form)).unwrap();
+    h.router.clone().oneshot(request).await.unwrap()
+}
+
+/// The `name=value` part of a response's `Set-Cookie`.
+fn set_cookie(response: &axum::response::Response) -> String {
+    let header = response.headers()[header::SET_COOKIE].to_str().unwrap();
+    header.split(';').next().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn the_right_password_signs_in_and_sign_out_drops_the_cookie() {
+    let h = Harness::persistent().await;
+
+    let response = sign_in(&h, "admin", PASSWORD, Some("same-origin")).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(response.headers()[header::LOCATION], "/");
+    let cookie = set_cookie(&response);
+    let (status, body) = send(
+        &h.router,
+        Method::GET,
+        "/api/v2/session",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({"user": "admin"}));
+
+    let request = Request::post("/logout")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap();
+    let response = h.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(response.headers()[header::LOCATION], "/login");
+    let cleared = response.headers()[header::SET_COOKIE].to_str().unwrap();
+    assert!(cleared.contains("Max-Age=0"), "{cleared}");
+    let (status, _) = send(
+        &h.router,
+        Method::GET,
+        "/api/v2/session",
+        None,
+        Some(&set_cookie(&response)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_wrong_user_or_password_shows_the_form_again_without_a_session() {
+    let h = Harness::persistent().await;
+    let long = "x".repeat(4097);
+    for (user, password) in [
+        ("admin", "correct horse battery stapler"),
+        ("root", PASSWORD),
+        ("admin", long.as_str()),
+    ] {
+        let response = sign_in(&h, user, password, None).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{user}");
+        assert!(
+            response.headers().get(header::SET_COOKIE).is_none(),
+            "{user}"
+        );
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    }
+}
+
+#[tokio::test]
+async fn sign_in_and_sign_out_from_another_site_are_forbidden() {
+    let h = Harness::persistent().await;
+    for site in ["cross-site", "same-site"] {
+        let response = sign_in(&h, "admin", PASSWORD, Some(site)).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{site}");
+        assert!(response.headers().get(header::SET_COOKIE).is_none());
+
+        let request = Request::post("/logout")
+            .header(header::COOKIE, &h.cookie)
+            .header("sec-fetch-site", site)
+            .body(Body::empty())
+            .unwrap();
+        let response = h.router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{site}");
+    }
 }
 
 #[tokio::test]
@@ -1285,6 +1385,22 @@ async fn source_limits_are_422() {
             .send(Method::POST, "/api/v2/destinations", Some(body.clone()))
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body} {text}");
+    }
+}
+
+#[tokio::test]
+async fn source_limits_take_exactly_the_most_allowed() {
+    let h = Harness::persistent().await;
+    let domains: Vec<String> = (0..100).map(|i| format!("h{i}.example.com")).collect();
+    let resolvers: Vec<String> = (1..=5).map(|i| format!("192.0.2.{i}")).collect();
+    for body in [
+        json!({"name": "Сто", "kind": "Domains", "domains": domains}),
+        json!({"name": "Пять", "kind": "Domains", "domains": ["a.example.com"], "resolvers": resolvers}),
+    ] {
+        let (status, text) = h
+            .send(Method::POST, "/api/v2/destinations", Some(body.clone()))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body} {text}");
     }
 }
 
