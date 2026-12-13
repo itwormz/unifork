@@ -33,19 +33,50 @@ test("the_notice_tells_both_lists_and_what_each_choice_does", () => {
 test("keeping_and_bringing_back_call_the_server_then_reread", async () => {
   const { api, onchanged } = mount();
   await fireEvent.click(screen.getByRole("button", { name: "Оставить 5 IP" }));
-  expect(api.keepHandEdit).toHaveBeenCalledWith(3);
+  expect(api.keepHandEdit).toHaveBeenCalledWith(3, "rev-1");
   await vi.waitFor(() => expect(onchanged).toHaveBeenCalledTimes(1));
   await fireEvent.click(screen.getByRole("button", { name: "Вернуть 4 IP" }));
-  expect(api.restoreHandEdit).toHaveBeenCalledWith(3);
+  expect(api.restoreHandEdit).toHaveBeenCalledWith(3, "rev-1");
   await vi.waitFor(() => expect(onchanged).toHaveBeenCalledTimes(2));
 });
 
 test("a_refused_choice_is_told", async () => {
   const { api, onchanged } = mount();
-  api.restoreHandEdit.mockRejectedValueOnce(new ApiError(409, "the router's addresses are no longer edited by hand"));
+  api.restoreHandEdit.mockRejectedValueOnce(new ApiError(422, "the router refused"));
   await fireEvent.click(screen.getByRole("button", { name: "Вернуть 4 IP" }));
   expect(await screen.findByRole("alert")).toBeTruthy();
   expect(onchanged).not.toHaveBeenCalled();
+});
+
+test("a_choice_about_an_older_look_rereads_the_model", async () => {
+  const { api, onchanged } = mount();
+  api.keepHandEdit.mockRejectedValueOnce(new ApiError(409, "conflict"));
+  await fireEvent.click(screen.getByRole("button", { name: "Оставить 5 IP" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Правило на роутере уже изменилось: показаны новые данные, выберите ещё раз",
+  );
+  expect(onchanged).toHaveBeenCalledTimes(1);
+});
+
+test("a_reread_that_fails_is_not_told_as_new_data", async () => {
+  const { api, onchanged } = mount();
+  api.keepHandEdit.mockRejectedValueOnce(new ApiError(409, "conflict"));
+  onchanged.mockResolvedValueOnce(false);
+  await fireEvent.click(screen.getByRole("button", { name: "Оставить 5 IP" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Правило на роутере уже изменилось, а новые данные загрузить не удалось: обновите страницу",
+  );
+});
+
+test("a_refusal_stays_with_its_destination", async () => {
+  const api = { keepHandEdit: vi.fn(async () => {}), restoreHandEdit: vi.fn(async () => {}) };
+  api.restoreHandEdit.mockRejectedValueOnce(new ApiError(422, "the router refused"));
+  const d = destination(handEdited());
+  const { rerender } = render(HandEditNotice, { d, edit: EDIT, api, onchanged: vi.fn() });
+  await fireEvent.click(screen.getByRole("button", { name: "Вернуть 4 IP" }));
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  await rerender({ d: { ...d, id: 4 } });
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("a_list_is_worded_as_a_list", () => {

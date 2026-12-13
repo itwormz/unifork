@@ -95,6 +95,8 @@ export interface HandEdit {
   /** Some of the tracked addresses the router lacks, and how many there are. */
   removed: string[];
   removed_count: number;
+  /** The rule's revision on the router the edit was seen in: a choice is about this look. */
+  revision: string;
 }
 
 export interface DestinationEntry extends Stored<Destination> {

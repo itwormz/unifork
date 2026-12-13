@@ -207,8 +207,13 @@ impl SyncProblem {
                         ItemResult::Conflict => {
                             problems.insert(SyncProblem::ChangedOnRouter);
                         }
-                        // A rule edited outside is journaled where UniFork
-                        // takes the edit or asks about it (drift).
+                        ItemResult::Skipped(reasons)
+                            if reasons.contains(&Reason::ChangedOnRouter) =>
+                        {
+                            problems.insert(SyncProblem::ChangedOnRouter);
+                        }
+                        // A hand edit of the addresses is journaled where
+                        // UniFork asks about it (drift).
                         ItemResult::Applied | ItemResult::Skipped(_) => {}
                     }
                 }
@@ -520,11 +525,23 @@ mod tests {
 
     /// A rule edited outside is journaled by the drift watch, not per sync.
     #[tokio::test]
-    async fn a_sync_skipped_over_an_outside_edit_is_not_journaled() {
+    async fn a_sync_held_by_a_hand_edit_is_left_to_drift() {
+        let app = app();
+        let d = DestinationId(1);
+        let skipped = report(ItemResult::Skipped(vec![Reason::HandEdit]));
+        app.log_run(&run(d, skipped), NOW).await;
+        assert_eq!(texts(&app).await, Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn a_sync_skipped_over_another_router_change_is_journaled() {
         let app = app();
         let d = DestinationId(1);
         let skipped = report(ItemResult::Skipped(vec![Reason::ChangedOnRouter]));
         app.log_run(&run(d, skipped), NOW).await;
-        assert_eq!(texts(&app).await, Vec::<String>::new());
+        assert_eq!(
+            texts(&app).await,
+            ["Sync skipped: the rule was changed on the router"]
+        );
     }
 }

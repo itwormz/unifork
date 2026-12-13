@@ -37,6 +37,11 @@ test("event_without_a_name_takes_its_object_title", () => {
   expect(eventText(event("exit_enabled", {}, `exit:${exit.id}`), m)).toContain(exit.label ?? exit.name);
 });
 
+test("an_applied_settings_change_is_named_by_its_title", () => {
+  const applied = event("apply", { variant: "applied" }, "settings:portable", "Applied: DNS, address refresh and exit labels");
+  expect(eventText(applied, model())).toBe("Применено: «DNS, обновление адресов и подписи выходов»");
+});
+
 test("unknown_or_old_event_keeps_the_server_text", () => {
   expect(eventText(event("something_new", { name: "x" }), model())).toBe("server text");
   // Written before apply events had a variant.

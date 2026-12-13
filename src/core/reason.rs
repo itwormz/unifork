@@ -22,6 +22,9 @@ pub enum Reason {
     Draft,
     /// Sync: the rule is not what UniFork wrote last.
     ChangedOnRouter,
+    /// Plan and sync: the tracked addresses were changed on the router by hand
+    /// and wait for the user to keep them or to restore tracking.
+    HandEdit,
     /// Sync: only an apply through the queue can write the rule.
     NeedsQueue,
     /// Refresh: the new set is empty.
@@ -59,6 +62,7 @@ impl Reason {
             Reason::WaitsForDestinations => bare("waits_for_destinations"),
             Reason::Draft => bare("sync_draft"),
             Reason::ChangedOnRouter => bare("changed_on_router"),
+            Reason::HandEdit => bare("hand_edit"),
             Reason::NeedsQueue => bare("needs_queue"),
             Reason::EmptySet => bare("held_empty"),
             Reason::SharpChange { before, after } => with(
@@ -110,6 +114,9 @@ impl fmt::Display for Reason {
             Reason::WaitsForDestinations => "waits for its destinations to apply",
             Reason::Draft => "has a draft — updated on apply",
             Reason::ChangedOnRouter => "the rule was changed on the router outside UniFork",
+            Reason::HandEdit => {
+                "the addresses were changed on the router by hand: keep them or restore tracking first"
+            }
             Reason::NeedsQueue => "needs an apply through the queue",
             Reason::EmptySet => "the new address set is empty",
             Reason::SharpChange { before, after } => {

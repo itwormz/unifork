@@ -60,6 +60,8 @@ jobs:
           branch="release/v$VERSION"
           existing=$(gh pr list --base main --head "$branch" --json url --jq '.[0].url // empty')
           if [[ -n "$existing" ]]; then
+            # A rerun still asks for the review of a PR made without the label.
+            gh pr edit "$existing" --add-label coderabbit-ready
             printf '%s\n' "$existing"
             exit 0
           fi

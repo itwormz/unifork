@@ -17,16 +17,18 @@ use crate::{
     core::{
         CoreError, ItemResult, Service,
         events::{self, kind},
-        import::{import_new_rules, rule_name},
+        import::{import_new_rules, is_placeholder, joinable_groups, rule_name},
         ipcheck::CHECK_RULE,
-        plan::{DestinationEntry, EffectiveModel, normalized, rule_names, sources_of, target_of},
-        source::SourceConfig,
+        plan::{
+            DestinationEntry, EffectiveModel, hand_edit, normalized, rule_names, sources_of,
+            target_of,
+        },
     },
-    driver::{RouterDriver, RouterRule, RouterState, RuleTarget},
+    driver::{DriverError, RouterDriver, RouterRule, RouterState, RuleTarget},
     fetch::Fetcher,
     model::{
         AddressEntry, AddressValue, Destination, DestinationId, DestinationKind, Group, GroupId,
-        Level, Members, Origin, Resolution, RuleId, Timestamp,
+        Level, Members, Origin, Resolution, ResolutionId, RuleId, Timestamp,
     },
     store::{Draft, Entity, Repo, StoreError},
 };
@@ -79,10 +81,24 @@ pub struct HandEdit {
     /// Some of the tracked addresses the router lacks, and how many there are.
     removed: Vec<String>,
     removed_count: usize,
+    /// The look the edit was shown in, as one token: Keep and Restore act on
+    /// this edit only, not on a later one of the rule or of tracking.
+    revision: String,
+    /// The rule's revision on the router.
+    #[serde(skip)]
+    pub(super) rule_revision: String,
+    /// The tracked version shown, which Restore writes.
+    #[serde(skip)]
+    pub(super) tracked: ResolutionId,
 }
 
 impl HandEdit {
-    fn new(router: Vec<AddressValue>, tracked: &[AddressValue], tracked_at: Timestamp) -> HandEdit {
+    fn new(
+        router: Vec<AddressValue>,
+        tracked: &[AddressValue],
+        version: &Resolution,
+        rule_revision: String,
+    ) -> HandEdit {
         let (on_router, by_tracking): (BTreeSet<_>, BTreeSet<_>) =
             (router.iter().collect(), tracked.iter().collect());
         let sample = |from: &BTreeSet<&AddressValue>, without: &BTreeSet<&AddressValue>| {
@@ -96,13 +112,25 @@ impl HandEdit {
             router_count: on_router.len(),
             tracked_count: by_tracking.len(),
             router,
-            tracked_at,
+            tracked_at: version.created_at,
             added,
             added_count,
             removed,
             removed_count,
+            revision: format!("{rule_revision}#{}", version.id.0),
+            rule_revision,
+            tracked: version.id,
         }
     }
+}
+
+/// What Keep found under the write lock.
+enum Kept {
+    /// Kept, under this destination name.
+    Done(String),
+    NoEdit,
+    /// The rule changed again since the user saw the edit.
+    Moved,
 }
 
 /// How the router differs from what UniFork wrote.
@@ -207,10 +235,6 @@ fn nameable(sources: &Members) -> bool {
     !matches!(sources, Members::Some { networks, devices } if networks.is_empty() && devices.is_empty())
 }
 
-fn same_values(a: &[AddressValue], b: &[AddressValue]) -> bool {
-    a.iter().collect::<BTreeSet<_>>() == b.iter().collect::<BTreeSet<_>>()
-}
-
 /// Marks a changed target or ports in `fields`. For a tracked list, addresses
 /// unlike both the version written and the Current one are a hand edit.
 fn target_drift(
@@ -222,32 +246,19 @@ fn target_drift(
     match destination.kind {
         DestinationKind::Domains | DestinationKind::List => {
             // Another kind of target on a tracked list is left to the queue.
-            let RuleTarget::Addresses { values, ports } = &live.target else {
+            let RuleTarget::Addresses { ports, .. } = &live.target else {
                 return None;
             };
             if *ports != destination.ports {
                 fields.insert(Field::Ports);
             }
-            // Only versions of the applied config tell what UniFork wrote and
-            // would write; a draft of another config waits for its apply.
-            let hash = SourceConfig::of(destination).map(|c| c.hash());
-            let of_config = |v: &&Resolution| Some(&v.config_hash) == hash.as_ref();
-            let synced = entry.synced.as_ref().filter(of_config)?;
-            let current = entry.resolved.as_ref().filter(of_config)?;
-            let addresses = |version: &Resolution| match target_of(
-                destination,
-                &entry.applied_addresses,
-                Some(version),
-            ) {
-                Ok(RuleTarget::Addresses { values, .. }) => Some(values),
-                _ => None,
-            };
-            let (written, tracked) = (addresses(synced)?, addresses(current)?);
-            // Equal to the Current version: the sync only has to note it.
-            if same_values(values, &written) || same_values(values, &tracked) {
-                return None;
-            }
-            Some(HandEdit::new(values.clone(), &tracked, current.created_at))
+            let (values, tracked, current) = hand_edit(entry, live)?;
+            Some(HandEdit::new(
+                values.to_vec(),
+                &tracked,
+                current,
+                live.revision.clone(),
+            ))
         }
         DestinationKind::Addresses
         | DestinationKind::RouterDomains
@@ -267,12 +278,27 @@ fn target_drift(
 /// Rules no destination links to and no destination would link to on its next
 /// apply (R18), UniFork's own check rule aside.
 fn new_rules(model: &EffectiveModel, state: &RouterState) -> Vec<RouterRule> {
+    // A placeholder's rule whose sources UniFork reads now is imported again,
+    // into the placeholder.
+    let readable = |e: &DestinationEntry| {
+        e.stored.applied.as_ref().is_some_and(is_placeholder)
+            && e.rule_id
+                .as_ref()
+                .and_then(|id| live_rule(state, id))
+                .is_some_and(|rule| nameable(&rule.sources))
+    };
     let linked: BTreeSet<&RuleId> = model
         .destinations
         .values()
+        .filter(|e| !readable(e))
         .filter_map(|e| e.rule_id.as_ref())
         .collect();
-    let planned: BTreeSet<String> = rule_names(model).into_values().collect();
+    // A destination already linked takes no other rule by its name.
+    let planned: BTreeSet<String> = rule_names(model)
+        .into_iter()
+        .filter(|(id, _)| model.destinations[id].rule_id.is_none())
+        .map(|(_, name)| name)
+        .collect();
     state
         .rules
         .iter()
@@ -423,13 +449,45 @@ fn keep_draft(
             .collect::<BTreeSet<_>>()
     };
     let draft_addresses = if values(&entry.addresses) == values(&entry.applied_addresses) {
-        applied_addresses.to_vec()
+        // The list itself follows the router; what the draft wrote about an
+        // address stays.
+        applied_addresses
+            .iter()
+            .map(|e| with_drafted_note(entry, e))
+            .collect()
     } else {
         entry.addresses.clone()
     };
-    let gone = merged == *new && values(&draft_addresses) == values(applied_addresses);
+    let gone = merged == *new && noted(&draft_addresses) == noted(applied_addresses);
     repo.save_destination_draft(Some(new.id), merged, draft_addresses)?;
     Ok(gone)
+}
+
+/// The addresses with what people wrote about them.
+fn noted(list: &[AddressEntry]) -> BTreeSet<(&AddressValue, (&str, Option<&str>))> {
+    list.iter().map(|e| (&e.value, note(e))).collect()
+}
+
+/// What people write about an address: its comment and the domain it is
+/// watched through.
+fn note(entry: &AddressEntry) -> (&str, Option<&str>) {
+    (&entry.comment, entry.watch_domain.as_deref())
+}
+
+/// `adopted` with the note the draft gave its address, where the draft
+/// changed the applied one.
+fn with_drafted_note(entry: &DestinationEntry, adopted: &AddressEntry) -> AddressEntry {
+    let value = &adopted.value;
+    let drafted = entry.addresses.iter().find(|e| e.value == *value);
+    let applied = entry.applied_addresses.iter().find(|e| e.value == *value);
+    match drafted {
+        Some(d) if applied.is_none_or(|a| note(a) != note(d)) => AddressEntry {
+            comment: d.comment.clone(),
+            watch_domain: d.watch_domain.clone(),
+            ..adopted.clone()
+        },
+        _ => adopted.clone(),
+    }
 }
 
 /// `draft` with every field it left as `old` taken from `new`. The kind, its
@@ -484,12 +542,11 @@ fn group_for(
             return Ok(id);
         }
     }
-    if let Some((&id, _)) = model
-        .groups
-        .iter()
-        .find(|(_, g)| g.applied.as_ref().is_some_and(|g| g.members == *sources))
+    if let Some(group) = joinable_groups(repo)?
+        .into_iter()
+        .find(|g| g.members == *sources)
     {
-        return Ok(id);
+        return Ok(group.id);
     }
     let taken = model
         .groups
@@ -581,13 +638,20 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
     /// Follows what changed on the router since UniFork wrote it, as `state`
     /// shows it, and journals each new hand edit of tracked addresses once.
     /// Hand edits present at the first look are not journaled. Skipped when a
-    /// write finished after `state` was read: the rules may have moved since.
+    /// write finished after `state` was read: the rules may have moved since,
+    /// so neither a miss nor a hand edit seen in it counts.
     pub async fn note_drift(&self, now: Timestamp, state: &RouterState) {
         let read_at = self.watch().read_at_write;
+        let guard = self.lock_write().await;
+        if self.write_count() != read_at {
+            guard.release_unwritten();
+            return;
+        }
         let model = match self.store.read(EffectiveModel::load).await {
             Ok(model) => model,
             Err(error) => {
                 eprintln!("drift: {error}");
+                guard.release_unwritten();
                 return;
             }
         };
@@ -601,10 +665,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             twice
         };
         if drift.changed.is_empty() && gone.is_empty() && drift.new.is_empty() {
-            return;
-        }
-        let _guard = self.lock_write().await;
-        if self.write_count() != read_at {
+            guard.release_unwritten();
             return;
         }
         // The drafts are read again inside the write: an edit since must not be lost.
@@ -620,6 +681,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 take(repo, &model, &state, &drift, &gone, now)
             })
             .await;
+        drop(guard);
         match lines {
             Ok(lines) => {
                 for (level, kind, object, params, text) in lines {
@@ -667,26 +729,45 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
 
     /// Keeps the router's hand-edited addresses: the destination becomes a
     /// fixed list of them and is no longer tracked. The router is not written.
-    pub async fn keep_hand_edit(&self, id: DestinationId, now: Timestamp) -> Result<(), CoreError> {
+    /// `revision` is the rule's revision the user saw the edit in; a later
+    /// edit is a conflict, to be shown before it is kept.
+    pub async fn keep_hand_edit(
+        &self,
+        id: DestinationId,
+        revision: String,
+        now: Timestamp,
+    ) -> Result<(), CoreError> {
         let _guard = self.lock_write().await;
         let state = self.driver.read_state().await?;
+        // The look is newer than the cached one, whatever the choice comes to.
+        self.refresh();
         let name = self
             .store
             .write(move |repo| {
                 let model = EffectiveModel::load(repo)?;
                 let Some(edit) = Drift::of(&model, &state).hand_edits.remove(&id) else {
-                    return Ok(None);
+                    return Ok(Kept::NoEdit);
                 };
+                if edit.revision != revision {
+                    return Ok(Kept::Moved);
+                }
                 let entry = &model.destinations[&id];
                 let Some(old) = entry.stored.applied.clone() else {
-                    return Ok(None);
+                    return Ok(Kept::NoEdit);
                 };
-                // Known entries keep the domain they came from.
-                let known: Vec<AddressEntry> = [entry.resolved.as_ref(), entry.synced.as_ref()]
-                    .into_iter()
-                    .flatten()
-                    .flat_map(|v| v.entries.iter().cloned())
-                    .chain(entry.applied_addresses.iter().cloned())
+                // Known entries keep what they were: a typed address its note,
+                // a resolved one the domain it came from.
+                let resolved = [&entry.applied_resolved, &entry.synced, &entry.resolved];
+                let known: Vec<AddressEntry> = entry
+                    .applied_addresses
+                    .iter()
+                    .cloned()
+                    .chain(
+                        resolved
+                            .into_iter()
+                            .flatten()
+                            .flat_map(|v| v.entries.iter().cloned()),
+                    )
                     .collect();
                 let mut new = old.clone();
                 new.kind = DestinationKind::Addresses;
@@ -696,11 +777,13 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 repo.adopt_destination(new.clone(), Some(&addresses))?;
                 repo.set_destination_synced(id, None)?;
                 keep_draft(repo, entry, &old, &new, &addresses)?;
-                Ok(Some(new.name))
+                Ok(Kept::Done(new.name))
             })
             .await?;
-        let Some(name) = name else {
-            return Err(CoreError::NoHandEdit);
+        let name = match name {
+            Kept::Done(name) => name,
+            Kept::NoEdit => return Err(CoreError::NoHandEdit),
+            Kept::Moved => return Err(CoreError::Driver(DriverError::Conflict)),
         };
         self.watch().hand_edits.as_mut().map(|s| s.remove(&id));
         self.record(
@@ -715,26 +798,34 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         Ok(())
     }
 
-    /// Writes the tracked addresses over a hand edit on the router.
+    /// Writes the tracked addresses over a hand edit on the router, and
+    /// nothing else of the rule. `revision` is the rule's revision the user
+    /// saw the edit in; a later change of the rule is a conflict.
     pub async fn restore_tracking(
         &self,
         id: DestinationId,
+        revision: String,
         now: Timestamp,
     ) -> Result<(), CoreError> {
         let _guard = self.lock_write().await;
         let state = self.driver.read_state().await?;
-        let (edited, name) = self
+        // The look is newer than the cached one, whatever the choice comes to.
+        self.refresh();
+        let (edit, name) = self
             .store
             .read(move |repo| {
                 let model = EffectiveModel::load(repo)?;
                 let name = model.name_of(&object(id)).unwrap_or_default();
-                Ok((Drift::of(&model, &state).hand_edits.contains_key(&id), name))
+                Ok((Drift::of(&model, &state).hand_edits.remove(&id), name))
             })
             .await?;
-        if !edited {
+        let Some(edit) = edit else {
             return Err(CoreError::NoHandEdit);
+        };
+        if edit.revision != revision {
+            return Err(CoreError::Driver(DriverError::Conflict));
         }
-        let report = self.sync_locked(id, true).await;
+        let report = self.sync_locked(id, Some(&edit)).await;
         self.refresh();
         let report = report?;
         match report.items.first().map(|(_, result)| result) {
@@ -744,7 +835,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 return Err(CoreError::Store(StoreError::Invalid(reasons.join("; "))));
             }
             Some(ItemResult::Conflict) => {
-                return Err(CoreError::Driver(crate::driver::DriverError::Conflict));
+                return Err(CoreError::Driver(DriverError::Conflict));
             }
             Some(ItemResult::Failed(text)) => {
                 return Err(CoreError::Store(StoreError::Invalid(text.clone())));
@@ -767,19 +858,20 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use super::*;
     use crate::{
+        core::reason::Reason,
         core::{
             plan::EffectiveModel,
             sync::tests::{
-                LATER, NOW, TestService, answer, applied_once, apply_all, manual, members, refresh,
-                rule_id, rule_of, service, set, setup, sites, targets, value,
+                LATER, NOW, TestService, answer, answer_for, applied_once, apply_all, manual,
+                members, refresh, rule_id, rule_of, service, set, setup, sites, targets, value,
             },
         },
-        driver::{DriverError, RouterDriver, fake::FakeOp},
-        model::{ExitId, Ports},
+        driver::{RouterDriver, fake::FakeOp},
+        model::{ExitId, PortSpec, Ports},
     };
 
     /// One look of the router watch at `now`; each look must use a later
@@ -951,6 +1043,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_drafted_note_outlives_a_router_change_of_the_list() {
+        let service = service();
+        let d = fixed(&service).await;
+        service
+            .store()
+            .write(move |repo| {
+                let destination = repo
+                    .destinations()?
+                    .into_iter()
+                    .find_map(|s| s.applied.filter(|x| x.id == d))
+                    .unwrap();
+                let mut addresses = manual(&["192.0.2.10"]);
+                addresses[0].comment = "office".into();
+                addresses[0].watch_domain = Some("office.example.com".into());
+                repo.save_destination_draft(Some(d), destination, addresses)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let rule = rule_id(&service, d).await;
+        service.driver().external_edit(&rule, |r| {
+            r.target = RuleTarget::Addresses {
+                values: vec![value("192.0.2.10"), value("198.51.100.1")],
+                ports: Ports::default(),
+            };
+        });
+
+        look(&service, NOW).await;
+
+        let model = model(&service).await;
+        let entry = &model.destinations[&d];
+        assert!(entry.stored.draft.is_some(), "the comment is still a draft");
+        let drafted: BTreeMap<_, _> = entry
+            .addresses
+            .iter()
+            .map(|e| (e.value.clone(), note(e)))
+            .collect();
+        assert_eq!(
+            drafted,
+            BTreeMap::from([
+                (value("192.0.2.10"), ("office", Some("office.example.com"))),
+                (value("198.51.100.1"), ("", None)),
+            ])
+        );
+    }
+
+    #[tokio::test]
     async fn a_rule_deleted_on_the_router_turns_the_destination_off_on_the_second_look() {
         let service = service();
         let d = fixed(&service).await;
@@ -996,6 +1135,160 @@ mod tests {
         assert_eq!(model.groups.len(), 1);
         assert!(service.plan(NOW).await.unwrap().is_empty());
         assert_eq!(kinds(&service).await.last().unwrap(), kind::RULE_NEW);
+    }
+
+    /// The applied destinations named `name`.
+    async fn named(service: &TestService, name: &str) -> Vec<Destination> {
+        model(service)
+            .await
+            .destinations
+            .values()
+            .filter_map(|e| e.stored.applied.clone())
+            .filter(|d| d.name == name)
+            .collect()
+    }
+
+    /// A rule made on the router from `d`'s rule, with `edit` on top.
+    async fn made_from(
+        service: &TestService,
+        d: DestinationId,
+        edit: impl FnOnce(&mut RouterRule),
+    ) {
+        let mut made = rule_of(service, d).await;
+        made.id = None;
+        edit(&mut made);
+        service.driver().create_rule(&made).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_rule_of_unknown_sources_is_imported_once() {
+        let service = service();
+        let d = fixed(&service).await;
+        made_from(&service, d, |r| {
+            r.name = "Unknown sources".into();
+            r.sources = Members::Some {
+                networks: Default::default(),
+                devices: Default::default(),
+            };
+        })
+        .await;
+
+        look(&service, NOW).await;
+        look(&service, NOW + 10).await;
+
+        let found = named(&service, "Unknown sources").await;
+        assert_eq!(found.len(), 1);
+        assert!(found[0].read_only.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_rule_whose_sources_become_readable_takes_its_placeholder() {
+        let service = service();
+        let d = fixed(&service).await;
+        made_from(&service, d, |r| {
+            r.name = "Unknown sources".into();
+            r.sources = Members::Some {
+                networks: Default::default(),
+                devices: Default::default(),
+            };
+        })
+        .await;
+        look(&service, NOW).await;
+        let placeholder = named(&service, "Unknown sources").await.remove(0);
+        let rule = service
+            .driver()
+            .state()
+            .rules
+            .into_iter()
+            .find(|r| r.name == "Unknown sources")
+            .and_then(|r| r.id)
+            .unwrap();
+
+        service
+            .driver()
+            .external_edit(&rule, |r| r.sources = members(&["lan"]));
+        look(&service, NOW + 10).await;
+
+        let found = named(&service, "Unknown sources").await;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, placeholder.id, "the same destination");
+        assert_eq!(found[0].read_only, None);
+        assert_eq!(
+            found[0].groups,
+            BTreeSet::from([GroupId(1)]),
+            "joins the LAN group"
+        );
+        assert!(service.plan(NOW + 10).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_rule_named_like_a_linked_destination_is_imported() {
+        let service = service();
+        let d = fixed(&service).await;
+        let name = rule_of(&service, d).await.name;
+        made_from(&service, d, |r| r.exit = ExitId("wan".into())).await;
+
+        look(&service, NOW).await;
+
+        let model = model(&service).await;
+        assert_eq!(
+            model.destinations.len(),
+            2,
+            "the second rule is a destination too"
+        );
+        assert_eq!(rule_of(&service, d).await.name, name);
+        assert_eq!(kinds(&service).await.last().unwrap(), kind::RULE_NEW);
+    }
+
+    /// A read-only rule of the guest network, imported into a group of its own.
+    async fn read_only_guests(service: &TestService, d: DestinationId) -> GroupId {
+        made_from(service, d, |r| {
+            r.name = "Region".into();
+            r.sources = members(&["guest"]);
+            r.target = RuleTarget::Unsupported {
+                summary: "region".into(),
+            };
+        })
+        .await;
+        look(service, NOW).await;
+        let region = named(service, "Region").await.remove(0);
+        assert!(region.read_only.is_some());
+        *region.groups.iter().next().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_new_rule_does_not_join_a_read_only_rules_group() {
+        let service = service();
+        let d = fixed(&service).await;
+        let held = read_only_guests(&service, d).await;
+        made_from(&service, d, |r| {
+            r.name = "Guests".into();
+            r.sources = members(&["guest"]);
+        })
+        .await;
+
+        look(&service, NOW + 10).await;
+
+        let guests = named(&service, "Guests").await.remove(0);
+        assert_eq!(guests.groups.len(), 1);
+        assert!(!guests.groups.contains(&held));
+    }
+
+    #[tokio::test]
+    async fn new_sources_do_not_move_a_destination_into_a_read_only_rules_group() {
+        let service = service();
+        let d = fixed(&service).await;
+        let held = read_only_guests(&service, d).await;
+        let rule = rule_id(&service, d).await;
+        service
+            .driver()
+            .external_edit(&rule, |r| r.sources = members(&["guest"]));
+
+        look(&service, NOW + 10).await;
+
+        let groups = applied(&service, d).await.groups;
+        assert_eq!(groups.len(), 1);
+        assert!(!groups.contains(&held));
     }
 
     #[tokio::test]
@@ -1047,6 +1340,14 @@ mod tests {
         d
     }
 
+    /// The rule revision the hand edit of `d` is shown in.
+    async fn shown(service: &TestService, d: DestinationId) -> String {
+        hand_edits(&model(service).await, &service.driver().state())
+            .remove(&d)
+            .expect("a hand edit")
+            .revision
+    }
+
     #[tokio::test]
     async fn a_hand_edit_of_tracked_addresses_waits_for_a_choice() {
         let service = service();
@@ -1083,8 +1384,12 @@ mod tests {
         let service = service();
         let d = hand_edited(&service).await;
         let writes = service.driver().write_attempts();
+        let revision = shown(&service, d).await;
 
-        service.keep_hand_edit(d, NOW + 10).await.unwrap();
+        service
+            .keep_hand_edit(d, revision.clone(), NOW + 10)
+            .await
+            .unwrap();
 
         let model = model(&service).await;
         let entry = &model.destinations[&d];
@@ -1110,17 +1415,53 @@ mod tests {
         assert!(service.plan(NOW + 10).await.unwrap().is_empty());
         assert!(hand_edits(&model, &service.driver().state()).is_empty());
         assert!(matches!(
-            service.keep_hand_edit(d, NOW + 20).await,
+            service.keep_hand_edit(d, revision, NOW + 20).await,
             Err(CoreError::NoHandEdit)
         ));
+    }
+
+    #[tokio::test]
+    async fn keeping_a_hand_edit_keeps_the_note_of_a_typed_address() {
+        let service = service();
+        let mut typed = manual(&["192.0.2.1"]);
+        typed[0].comment = "mine".into();
+        let (d, _) = setup(&service, typed, &["lan"]).await;
+        answer(&service, &["192.0.2.1"]);
+        refresh(&service, d, NOW).await;
+        apply_all(&service).await;
+        look(&service, NOW).await;
+        let rule = rule_id(&service, d).await;
+        service.driver().external_edit(&rule, |r| {
+            r.target = RuleTarget::Addresses {
+                values: vec![value("192.0.2.1"), value("203.0.113.9")],
+                ports: Ports::default(),
+            };
+        });
+        let revision = shown(&service, d).await;
+
+        service.keep_hand_edit(d, revision, NOW + 10).await.unwrap();
+
+        let model = model(&service).await;
+        let kept = model.destinations[&d]
+            .applied_addresses
+            .iter()
+            .find(|e| e.value == value("192.0.2.1"))
+            .unwrap()
+            .clone();
+        assert_eq!(kept.comment, "mine");
+        assert_eq!(kept.origin, Origin::Manual);
     }
 
     #[tokio::test]
     async fn restoring_tracking_writes_the_tracked_addresses_back() {
         let service = service();
         let d = hand_edited(&service).await;
+        let revision = shown(&service, d).await;
 
-        service.restore_tracking(d, NOW + 10).await.unwrap();
+        service
+            .restore_tracking(d, revision, NOW + 10)
+            .await
+            .unwrap();
 
         assert_eq!(targets(&rule_of(&service, d).await), set(&["192.0.2.1"]));
         assert_eq!(applied(&service, d).await.kind, DestinationKind::Domains);
@@ -1128,6 +1469,152 @@ mod tests {
         assert_eq!(
             kinds(&service).await.last().unwrap(),
             kind::HAND_EDIT_RESTORED
+        );
+    }
+
+    #[tokio::test]
+    async fn restoring_tracking_does_not_wait_for_a_draft() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        // A draft of other domains: its apply waits for the choice.
+        answer(&service, &["198.51.100.4"]);
+        service
+            .store()
+            .write(move |repo| {
+                let mut draft = repo
+                    .destinations()?
+                    .into_iter()
+                    .find_map(|s| s.applied.filter(|x| x.id == d))
+                    .unwrap();
+                draft.domains = vec!["other.example".into()];
+                repo.save_destination_draft(Some(d), draft, Vec::new())?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let revision = shown(&service, d).await;
+
+        service
+            .restore_tracking(d, revision, NOW + 10)
+            .await
+            .unwrap();
+
+        assert_eq!(targets(&rule_of(&service, d).await), set(&["192.0.2.1"]));
+        let model = model(&service).await;
+        assert!(
+            model.destinations[&d].stored.draft.is_some(),
+            "the draft stays"
+        );
+        assert!(hand_edits(&model, &service.driver().state()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn restoring_tracking_puts_back_only_the_addresses() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let rule = rule_id(&service, d).await;
+        let web = Ports::new(vec![PortSpec::One(443)]).unwrap();
+        service.driver().external_edit(&rule, |r| {
+            if let RuleTarget::Addresses { ports, .. } = &mut r.target {
+                *ports = web.clone();
+            }
+            r.name = "Renamed by hand".into();
+        });
+        let revision = shown(&service, d).await;
+
+        service
+            .restore_tracking(d, revision, NOW + 10)
+            .await
+            .unwrap();
+
+        let rule = rule_of(&service, d).await;
+        assert_eq!(targets(&rule), set(&["192.0.2.1"]));
+        assert!(matches!(&rule.target, RuleTarget::Addresses { ports, .. } if *ports == web));
+        assert_eq!(rule.name, "Renamed by hand");
+    }
+
+    #[tokio::test]
+    async fn a_choice_about_an_older_tracked_version_is_a_conflict() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let seen = shown(&service, d).await;
+        // A new answer becomes Current; the router keeps the hand edit.
+        answer(&service, &["192.0.2.2"]);
+        refresh(&service, d, LATER).await;
+        let writes = service.driver().write_attempts();
+
+        let result = service.restore_tracking(d, seen, LATER).await;
+
+        assert!(matches!(
+            result,
+            Err(CoreError::Driver(DriverError::Conflict))
+        ));
+        assert_eq!(service.driver().write_attempts(), writes);
+        let edit = hand_edits(&model(&service).await, &service.driver().state())
+            .remove(&d)
+            .expect("still waiting");
+        assert_eq!(
+            edit.tracked_count, 1,
+            "the notice now shows the new version"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_choice_lets_the_model_show_the_router_anew() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let seen = shown(&service, d).await;
+        let rule = rule_id(&service, d).await;
+        let cached = service.state(LATER).await.unwrap();
+        service
+            .driver()
+            .external_edit(&rule, |r| r.name = "Moved".into());
+
+        assert!(
+            service
+                .keep_hand_edit(d, seen.clone(), LATER)
+                .await
+                .is_err()
+        );
+        let after_keep = service.state(LATER).await.unwrap();
+        assert_ne!(after_keep, cached, "Keep's refusal drops the cached look");
+
+        service
+            .driver()
+            .external_edit(&rule, |r| r.name = "Moved again".into());
+        assert!(service.restore_tracking(d, seen, LATER).await.is_err());
+        assert_ne!(service.state(LATER).await.unwrap(), after_keep);
+    }
+
+    #[tokio::test]
+    async fn a_choice_about_an_older_look_of_the_rule_is_a_conflict() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let seen = shown(&service, d).await;
+        let rule = rule_id(&service, d).await;
+        service.driver().external_edit(&rule, |r| {
+            r.target = RuleTarget::Addresses {
+                values: vec![value("192.0.2.1"), value("198.51.100.7")],
+                ports: Ports::default(),
+            };
+        });
+        let writes = service.driver().write_attempts();
+
+        for result in [
+            service.keep_hand_edit(d, seen.clone(), NOW + 10).await,
+            service.restore_tracking(d, seen, NOW + 10).await,
+        ] {
+            assert!(matches!(
+                result,
+                Err(CoreError::Driver(DriverError::Conflict))
+            ));
+        }
+
+        assert_eq!(service.driver().write_attempts(), writes);
+        assert_eq!(applied(&service, d).await.kind, DestinationKind::Domains);
+        assert_eq!(
+            targets(&rule_of(&service, d).await),
+            set(&["192.0.2.1", "198.51.100.7"])
         );
     }
 
@@ -1150,6 +1637,168 @@ mod tests {
         });
 
         assert!(hand_edits(&model(&service).await, &service.driver().state()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_unrelated_draft_does_not_write_over_a_hand_edit() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let mut draft = applied(&service, d).await;
+        draft.name = "Renamed".into();
+        service
+            .store()
+            .write(move |repo| repo.save_destination_draft(Some(d), draft, Vec::new()))
+            .await
+            .unwrap();
+
+        let plan = service.plan(LATER).await.unwrap();
+        let item = plan.iter().find(|i| i.affects == [d]).expect("an update");
+        assert!(item.blocked.contains(&Reason::HandEdit), "{item:?}");
+        service.apply(&BTreeSet::new(), LATER).await.unwrap();
+
+        assert_eq!(
+            targets(&rule_of(&service, d).await),
+            set(&["192.0.2.1", "203.0.113.9"]),
+            "the router's list stands"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_sync_tells_a_hand_edit_from_another_router_change() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        answer(&service, &["192.0.2.2"]);
+        refresh(&service, d, LATER).await;
+        let report = service.sync_destination(d, LATER).await.unwrap();
+        assert_eq!(
+            report.items,
+            [(d, ItemResult::Skipped(vec![Reason::HandEdit]))]
+        );
+
+        let rule = rule_id(&service, d).await;
+        service
+            .driver()
+            .external_edit(&rule, |r| r.target = RuleTarget::Everything);
+        let report = service.sync_destination(d, LATER).await.unwrap();
+        assert_eq!(
+            report.items,
+            [(d, ItemResult::Skipped(vec![Reason::ChangedOnRouter]))]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_draft_of_other_domains_does_not_hide_a_hand_edit() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let mut draft = applied(&service, d).await;
+        draft.domains = vec!["other.example".into()];
+        service
+            .store()
+            .write(move |repo| repo.save_destination_draft(Some(d), draft, Vec::new()))
+            .await
+            .unwrap();
+
+        let edits = hand_edits(&model(&service).await, &service.driver().state());
+
+        assert!(edits.contains_key(&d), "the router still holds the edit");
+    }
+
+    #[tokio::test]
+    async fn a_draft_the_hand_edit_already_matches_keeps_syncing() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        // New domains that resolve to exactly the router's list.
+        answer_for(&service, "other.example", &["192.0.2.1", "203.0.113.9"]);
+        let mut draft = applied(&service, d).await;
+        draft.domains = vec!["other.example".into()];
+        service
+            .store()
+            .write(move |repo| repo.save_destination_draft(Some(d), draft, Vec::new()))
+            .await
+            .unwrap();
+        refresh(&service, d, LATER).await;
+        let writes = service.driver().write_attempts();
+        service.plan(LATER).await.unwrap();
+        let report = service.apply(&BTreeSet::new(), LATER).await.unwrap();
+        assert!(
+            report.items.iter().all(|(_, r)| *r == ItemResult::Applied),
+            "{report:?}"
+        );
+        assert_eq!(
+            service.driver().write_attempts(),
+            writes,
+            "the router already matches"
+        );
+
+        // The next answer of the new domains reaches the router on its own.
+        answer_for(&service, "other.example", &["192.0.2.1", "198.51.100.4"]);
+        refresh(&service, d, LATER + 1000).await;
+
+        assert_eq!(
+            targets(&rule_of(&service, d).await),
+            set(&["192.0.2.1", "198.51.100.4"])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failover_pass_that_moves_no_rule_leaves_the_look_valid() {
+        let service = service();
+        let d = fixed(&service).await;
+        service
+            .store()
+            .write(move |repo| {
+                repo.save_routing(
+                    d,
+                    BTreeSet::from([GroupId(1)]),
+                    vec![ExitId("vpn".into()), ExitId("wan".into())],
+                    true,
+                    false,
+                )
+            })
+            .await
+            .unwrap();
+        apply_all(&service).await;
+        let rule = rule_id(&service, d).await;
+        service
+            .driver()
+            .external_edit(&rule, |r| r.name = "Office".into());
+
+        let state = service.observe(NOW).await.expect("router read");
+        service.failover(NOW, &state).await;
+        service.note_drift(NOW, &state).await;
+
+        assert_eq!(applied(&service, d).await.name, "Office");
+    }
+
+    #[tokio::test]
+    async fn a_miss_in_a_read_a_write_overtook_does_not_count() {
+        let service = service();
+        let d = fixed(&service).await;
+        let rule = rule_id(&service, d).await;
+        service.driver().external_delete(&rule);
+
+        let stale = service.observe(NOW).await.expect("router read");
+        drop(service.lock_write().await);
+        service.note_drift(NOW, &stale).await;
+        look(&service, NOW + 10).await;
+        assert!(applied(&service, d).await.enabled, "one valid miss so far");
+
+        look(&service, NOW + 20).await;
+        assert!(!applied(&service, d).await.enabled);
+    }
+
+    #[tokio::test]
+    async fn a_hand_edit_in_a_read_a_write_overtook_is_not_journaled() {
+        let service = service();
+        hand_edited(&service).await;
+
+        let stale = service.observe(NOW + 10).await.expect("router read");
+        drop(service.lock_write().await);
+        service.note_drift(NOW + 10, &stale).await;
+        assert!(!kinds(&service).await.iter().any(|k| k == kind::HAND_EDIT));
+
+        look(&service, NOW + 20).await;
+        assert!(kinds(&service).await.iter().any(|k| k == kind::HAND_EDIT));
     }
 
     #[test]

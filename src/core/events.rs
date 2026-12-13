@@ -162,7 +162,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         object: &str,
         params: BTreeMap<String, String>,
         text: String,
-    ) {
+    ) -> bool {
         println!("{} {kind} {object}: {text}", level.as_str());
         let (kind_owned, object_owned) = (kind.to_string(), object.to_string());
         let result = self
@@ -171,9 +171,10 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 repo.add_event(now, level, &kind_owned, &object_owned, &params, &text)
             })
             .await;
-        if let Err(error) = result {
+        if let Err(error) = &result {
             eprintln!("events: not written: {error}");
         }
+        result.is_ok()
     }
 
     /// The journal, newest first, optionally of one object.

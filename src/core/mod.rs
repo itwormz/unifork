@@ -127,15 +127,27 @@ pub struct Service<D: RouterDriver, F: Fetcher> {
     reserved_allowed: OnceLock<Vec<IpNet>>,
 }
 
-/// The write lock; letting it go counts one write.
+/// The write lock; letting it go counts one write, which tells router reads
+/// taken before it that the rules may have moved since.
 pub(crate) struct WriteGuard<'a> {
     writes: &'a AtomicU64,
+    counted: bool,
     _lock: tokio::sync::MutexGuard<'a, ()>,
+}
+
+impl WriteGuard<'_> {
+    /// Lets the lock go without counting a write: the holder wrote no router
+    /// rule, so reads taken before it still show the router as it is.
+    pub(crate) fn release_unwritten(mut self) {
+        self.counted = false;
+    }
 }
 
 impl Drop for WriteGuard<'_> {
     fn drop(&mut self) {
-        self.writes.fetch_add(1, Ordering::SeqCst);
+        if self.counted {
+            self.writes.fetch_add(1, Ordering::SeqCst);
+        }
     }
 }
 
@@ -236,6 +248,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
     pub(crate) async fn lock_write(&self) -> WriteGuard<'_> {
         WriteGuard {
             writes: &self.writes,
+            counted: true,
             _lock: self.write.lock().await,
         }
     }

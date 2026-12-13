@@ -7,7 +7,7 @@ pub use rules::{check_editable, patch_rule};
 pub use state::state_from_responses;
 pub use tls_trust::Fingerprint;
 
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 use reqwest::{
     Client, Url,
@@ -80,7 +80,13 @@ pub fn renamed_var(name: &str, old: &str) -> Option<String> {
     renamed(name, old, |key| std::env::var(key).ok())
 }
 
-fn renamed(name: &str, old: &str, var: impl Fn(&str) -> Option<String>) -> Option<String> {
+/// As [`renamed_var`], for a file path: kept as the system gives it, even
+/// when it is not Unicode.
+pub fn renamed_path(name: &str, old: &str) -> Option<PathBuf> {
+    renamed(name, old, |key| std::env::var_os(key)).map(PathBuf::from)
+}
+
+fn renamed<T>(name: &str, old: &str, var: impl Fn(&str) -> Option<T>) -> Option<T> {
     var(name).or_else(|| {
         let value = var(old)?;
         eprintln!("{old} is renamed to {name}; the old name will stop working in a later release");
@@ -355,6 +361,15 @@ mod tests {
             Some("old")
         );
         assert_eq!(renamed("NEW", "OLD", env(&[])), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_renamed_path_keeps_bytes_that_are_not_unicode() {
+        use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+        let path = OsString::from_vec(b"/etc/ca-\xff.pem".to_vec());
+        let old = |key: &str| (key == "OLD").then(|| path.clone());
+        assert_eq!(renamed("NEW", "OLD", old), Some(path.clone()));
     }
 
     #[test]

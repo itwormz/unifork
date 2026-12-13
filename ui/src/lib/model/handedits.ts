@@ -16,8 +16,11 @@ export function handEdits(m: Model): { key: string; title: string }[] {
   });
 }
 
-/** An address as people write it: a single host without its prefix length. */
-export const shown = (value: string): string => value.replace(/\/(32|128)$/, "");
+/** An address as people write it: a single host without its prefix length; a network keeps it. */
+export const shown = (value: string): string => {
+  const host = value.includes(":") ? "/128" : "/32";
+  return value.endsWith(host) ? value.slice(0, -host.length) : value;
+};
 
 /** Up to `NAMED` addresses, then «and N more» for the rest of `count`. */
 export function named(values: string[], count: number): string {

@@ -4,21 +4,25 @@
 //! device before one for its network, a network before all devices, then an
 //! address before a domain before all traffic. Equal rules get no forecast.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+    ops::ControlFlow,
+};
 
 use serde::Serialize;
 
 use super::{
     Service,
     events::{self, kind},
-    plan::EffectiveModel,
+    plan::{DestinationEntry, EffectiveModel, desired_exit},
 };
 use crate::{
-    driver::{RouterClient, RouterDriver, RouterState},
+    driver::{RouterClient, RouterDriver, RouterRule, RouterState, RuleTarget},
     fetch::Fetcher,
     model::{
-        AddressEntry, Destination, DestinationId, DestinationKind, Group, GroupId, Level, Mac,
-        Members, NetworkId, Origin, Timestamp, overlapping_pairs,
+        AddressEntry, AddressValue, Destination, DestinationId, DestinationKind, ExitId, Group,
+        GroupId, Level, Mac, Members, NetworkId, Origin, Resolution, Timestamp, overlapping_pairs,
     },
 };
 
@@ -28,8 +32,45 @@ const SAMPLES: usize = 10;
 /// One destination as its router rule catches traffic.
 pub struct Side<'a> {
     pub destination: &'a Destination,
-    /// What the rule holds: the resolved, listed or typed addresses.
-    pub addresses: &'a [AddressEntry],
+    /// What the rule holds: the typed addresses, and a tracked list's
+    /// resolved ones.
+    pub addresses: Vec<Cow<'a, AddressEntry>>,
+    /// The one exit of the list the rule sends its traffic to.
+    pub exit: ExitId,
+}
+
+impl<'a> Side<'a> {
+    /// `destination` as a rule of `manual` addresses and, for a tracked list,
+    /// the `resolved` version, sent to `exit`.
+    fn of(
+        destination: &'a Destination,
+        manual: &'a [AddressEntry],
+        resolved: Option<&'a Resolution>,
+        exit: Option<ExitId>,
+    ) -> Option<Side<'a>> {
+        let tracked = match destination.kind {
+            DestinationKind::Domains | DestinationKind::List => resolved,
+            _ => None,
+        };
+        let addresses = match destination.kind {
+            DestinationKind::Everything | DestinationKind::RouterDomains => Vec::new(),
+            _ => manual
+                .iter()
+                .chain(tracked.into_iter().flat_map(|r| &r.entries))
+                .map(Cow::Borrowed)
+                .collect(),
+        };
+        Some(Side {
+            destination,
+            addresses,
+            exit: exit?,
+        })
+    }
+}
+
+fn live_rule<'a>(state: &'a RouterState, entry: &DestinationEntry) -> Option<&'a RouterRule> {
+    let id = entry.rule_id.as_ref()?;
+    state.rules.iter().find(|r| r.id.as_ref() == Some(id))
 }
 
 /// Who an overlap concerns: one device, one network or every device.
@@ -82,8 +123,9 @@ pub struct Overlap {
     pub why: Option<Why>,
 }
 
-/// The overlaps once the drafts are applied: what the map and the plan show.
-pub fn of_effective(model: &EffectiveModel, clients: &[RouterClient]) -> Vec<Overlap> {
+/// The overlaps once the drafts are applied, as the plan would write the
+/// rules: what the map and the plan show.
+pub fn of_effective(model: &EffectiveModel, state: &RouterState) -> Vec<Overlap> {
     let groups = model
         .groups
         .iter()
@@ -93,17 +135,17 @@ pub fn of_effective(model: &EffectiveModel, clients: &[RouterClient]) -> Vec<Ove
         .destinations
         .values()
         .filter_map(|entry| {
-            Some(Side {
-                destination: entry.stored.effective()?,
-                addresses: &entry.addresses,
-            })
+            let destination = entry.stored.effective()?;
+            let exit = desired_exit(destination, live_rule(state, entry), state);
+            Side::of(destination, &entry.addresses, entry.resolved.as_ref(), exit)
         })
         .collect();
-    find(&sides, &groups, clients)
+    find(&sides, &groups, &state.clients)
 }
 
-/// The overlaps of the rules applied to the router.
-pub fn of_applied(model: &EffectiveModel, clients: &[RouterClient]) -> Vec<Overlap> {
+/// The overlaps of the rules applied to the router: the version each was
+/// written with, on the exit the router has it on.
+pub fn of_applied(model: &EffectiveModel, state: &RouterState) -> Vec<Overlap> {
     let groups = model
         .groups
         .iter()
@@ -113,13 +155,51 @@ pub fn of_applied(model: &EffectiveModel, clients: &[RouterClient]) -> Vec<Overl
         .destinations
         .values()
         .filter_map(|entry| {
-            Some(Side {
-                destination: entry.stored.applied.as_ref()?,
-                addresses: &entry.applied_addresses,
-            })
+            let destination = entry.stored.applied.as_ref()?;
+            let exit = live_rule(state, entry)
+                .map(|rule| rule.exit.clone())
+                .or_else(|| entry.active_exit.clone())
+                .or_else(|| desired_exit(destination, None, state));
+            let synced = entry.synced.as_ref();
+            let mut side = Side::of(destination, &entry.applied_addresses, synced, exit)?;
+            // The router's list counts, a hand edit included; what is stored
+            // only names its addresses.
+            if let Some(RuleTarget::Addresses { values, .. }) =
+                live_rule(state, entry).map(|rule| &rule.target)
+                && !side.addresses.is_empty()
+            {
+                side.addresses = held(values, &side.addresses);
+            }
+            Some(side)
         })
         .collect();
-    find(&sides, &groups, clients)
+    find(&sides, &groups, &state.clients)
+}
+
+/// `values` as entries: the known one of each, else a bare address.
+fn held<'a>(
+    values: &[AddressValue],
+    known: &[Cow<'a, AddressEntry>],
+) -> Vec<Cow<'a, AddressEntry>> {
+    values
+        .iter()
+        .map(|value| {
+            known
+                .iter()
+                .find(|e| e.value == *value)
+                .cloned()
+                .unwrap_or_else(|| {
+                    Cow::Owned(AddressEntry {
+                        value: value.clone(),
+                        origin: Origin::Imported,
+                        comment: String::new(),
+                        first_seen: 0,
+                        last_confirmed: 0,
+                        watch_domain: None,
+                    })
+                })
+        })
+        .collect()
 }
 
 impl<D: RouterDriver, F: Fetcher> Service<D, F> {
@@ -135,18 +215,22 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 return;
             }
         };
-        let overlaps = of_applied(&model, &state.clients);
+        let overlaps = of_applied(&model, state);
         let news: Vec<&Overlap> = {
             let mut watch = self.watch();
-            let seen: BTreeSet<_> = overlaps.iter().map(|o| (o.a, o.b)).collect();
-            let news = match &watch.overlaps {
+            let news: Vec<&Overlap> = match &watch.overlaps {
                 Some(known) => overlaps
                     .iter()
                     .filter(|o| !known.contains(&(o.a, o.b)))
                     .collect(),
                 None => Vec::new(),
             };
-            watch.overlaps = Some(seen);
+            // A news overlap counts as seen once its journal line is written.
+            let seen = overlaps
+                .iter()
+                .filter(|o| !news.contains(o))
+                .map(|o| (o.a, o.b));
+            watch.overlaps = Some(seen.collect());
             news
         };
         for o in news {
@@ -172,8 +256,13 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 }
             };
             let object = format!("destination:{}", o.a.0);
-            self.record(now, Level::Warn, kind::OVERLAP, &object, params, text)
-                .await;
+            if self
+                .record(now, Level::Warn, kind::OVERLAP, &object, params, text)
+                .await
+            {
+                let mut watch = self.watch();
+                watch.overlaps.get_or_insert_default().insert((o.a, o.b));
+            }
         }
     }
 }
@@ -200,7 +289,7 @@ pub fn find(
     let mut out = Vec::new();
     for (i, a) in rules.iter().enumerate() {
         for b in &rules[i + 1..] {
-            if let Some(overlap) = overlap(a, b, &network_of) {
+            if let Some(overlap) = a.overlap(b, &network_of) {
                 out.push(overlap);
             }
         }
@@ -237,6 +326,11 @@ impl<'a> Rule<'a> {
                     rule.devices.extend(devices);
                 }
             }
+        }
+        // As the planner writes it: all devices, named ones aside.
+        if rule.all {
+            rule.networks.clear();
+            rule.devices.clear();
         }
         rule
     }
@@ -282,27 +376,81 @@ impl<'a> Rule<'a> {
     }
 }
 
-fn overlap(a: &Rule<'_>, b: &Rule<'_>, network_of: &BTreeMap<&Mac, &NetworkId>) -> Option<Overlap> {
-    let (da, db) = (a.side.destination, b.side.destination);
-    if da.exits == db.exits || !da.ports.overlaps(&db.ports) {
-        return None;
+impl Rule<'_> {
+    /// How the rule and `b` overlap, if they do: both catch some of the same
+    /// traffic and send it to different exits.
+    fn overlap(&self, b: &Rule<'_>, network_of: &BTreeMap<&Mac, &NetworkId>) -> Option<Overlap> {
+        let a = self;
+        let (da, db) = (a.side.destination, b.side.destination);
+        // A rule of all traffic is written without ports: it holds every port.
+        let everything = |d: &Destination| d.kind == DestinationKind::Everything;
+        let ports_meet = everything(da) || everything(db) || da.ports.overlaps(&db.ports);
+        if a.side.exit == b.side.exit || !ports_meet {
+            return None;
+        }
+        let who = shared_sources(a, b, network_of);
+        if who.is_empty() {
+            return None;
+        }
+        let what = a.shared_targets(b)?;
+        let (winner, why) = forecast(a, b, &who, network_of);
+        Some(Overlap {
+            a: da.id,
+            b: db.id,
+            who,
+            domains: what.domains,
+            addresses: what.addresses,
+            everything: what.everything,
+            winner,
+            why,
+        })
     }
-    let who = shared_sources(a, b, network_of);
-    if who.is_empty() {
-        return None;
+
+    /// What traffic the rule and `b` both catch, or `None` when nothing.
+    fn shared_targets(&self, b: &Rule<'_>) -> Option<Shared> {
+        let a = self;
+        use DestinationKind::{Everything, RouterDomains};
+        let (da, db) = (a.side.destination, b.side.destination);
+        match (da.kind, db.kind) {
+            (Everything, Everything) => Some(Shared {
+                everything: true,
+                ..Shared::default()
+            }),
+            (Everything, _) => b.all_traffic(),
+            (_, Everything) => a.all_traffic(),
+            (RouterDomains, RouterDomains) => {
+                let domains = shared_domains(&da.domains, &db.domains);
+                (!domains.is_empty()).then(|| Shared {
+                    domains,
+                    ..Shared::default()
+                })
+            }
+            (RouterDomains, _) => domains_against_addresses(&da.domains, &b.side.addresses),
+            (_, RouterDomains) => domains_against_addresses(&db.domains, &a.side.addresses),
+            _ => shared_addresses(&a.side.addresses, &b.side.addresses),
+        }
     }
-    let what = shared_targets(a, b)?;
-    let (winner, why) = forecast(a, b, &who, network_of);
-    Some(Overlap {
-        a: da.id,
-        b: db.id,
-        who,
-        domains: what.domains,
-        addresses: what.addresses,
-        everything: what.everything,
-        winner,
-        why,
-    })
+
+    /// All the traffic of the rule, as it names it: the domains of a router domain
+    /// rule, else the addresses it holds, by their domain where they have one.
+    fn all_traffic(&self) -> Option<Shared> {
+        let d = self.side.destination;
+        let mut shared = Shared::default();
+        if d.kind == DestinationKind::RouterDomains {
+            shared.domains = d.domains.iter().take(SAMPLES).cloned().collect();
+        } else {
+            let (mut domains, mut addresses) = (BTreeSet::new(), BTreeSet::new());
+            for entry in &self.side.addresses {
+                match domain_of(entry) {
+                    Some(domain) => sample(&mut domains, bare(domain)),
+                    None => sample(&mut addresses, entry.value.to_string()),
+                }
+            }
+            shared.domains = domains.into_iter().collect();
+            shared.addresses = addresses.into_iter().collect();
+        }
+        (!shared.domains.is_empty() || !shared.addresses.is_empty()).then_some(shared)
+    }
 }
 
 /// Who both rules catch, as one of them names it.
@@ -331,49 +479,11 @@ struct Shared {
     everything: bool,
 }
 
-/// What traffic both rules catch, or `None` when nothing.
-fn shared_targets(a: &Rule<'_>, b: &Rule<'_>) -> Option<Shared> {
-    use DestinationKind::{Everything, RouterDomains};
-    let (da, db) = (a.side.destination, b.side.destination);
-    match (da.kind, db.kind) {
-        (Everything, Everything) => Some(Shared {
-            everything: true,
-            ..Shared::default()
-        }),
-        (Everything, _) => all_of(b),
-        (_, Everything) => all_of(a),
-        (RouterDomains, RouterDomains) => {
-            let domains = shared_domains(&da.domains, &db.domains);
-            (!domains.is_empty()).then(|| Shared {
-                domains,
-                ..Shared::default()
-            })
-        }
-        (RouterDomains, _) => domains_against_addresses(&da.domains, b.side.addresses),
-        (_, RouterDomains) => domains_against_addresses(&db.domains, a.side.addresses),
-        _ => shared_addresses(a.side.addresses, b.side.addresses),
+/// Adds `item` while `set` holds fewer than `SAMPLES`.
+fn sample(set: &mut BTreeSet<String>, item: String) {
+    if set.len() < SAMPLES {
+        set.insert(item);
     }
-}
-
-/// All the traffic of `rule`, as it names it.
-fn all_of(rule: &Rule<'_>) -> Option<Shared> {
-    let d = rule.side.destination;
-    let mut shared = Shared::default();
-    if matches!(
-        d.kind,
-        DestinationKind::Domains | DestinationKind::RouterDomains
-    ) {
-        shared.domains = d.domains.iter().take(SAMPLES).cloned().collect();
-    } else {
-        shared.addresses = rule
-            .side
-            .addresses
-            .iter()
-            .take(SAMPLES)
-            .map(|a| a.value.to_string())
-            .collect();
-    }
-    (!shared.domains.is_empty() || !shared.addresses.is_empty()).then_some(shared)
 }
 
 fn bare(domain: &str) -> String {
@@ -411,10 +521,13 @@ fn domain_of(entry: &AddressEntry) -> Option<&str> {
     }
 }
 
-fn domains_against_addresses(domains: &[String], addresses: &[AddressEntry]) -> Option<Shared> {
+fn domains_against_addresses(
+    domains: &[String],
+    addresses: &[Cow<'_, AddressEntry>],
+) -> Option<Shared> {
     let names: Vec<String> = addresses
         .iter()
-        .filter_map(domain_of)
+        .filter_map(|e| domain_of(e))
         .map(String::from)
         .collect();
     let domains = shared_domains(domains, &names);
@@ -426,26 +539,36 @@ fn domains_against_addresses(domains: &[String], addresses: &[AddressEntry]) -> 
 
 /// Addresses held by both, named by their domain where they have one: an
 /// address that meets a domain's address is the domain's, not repeated alone.
-fn shared_addresses(a: &[AddressEntry], b: &[AddressEntry]) -> Option<Shared> {
-    let values =
-        |entries: &[AddressEntry]| entries.iter().map(|e| e.value.clone()).collect::<Vec<_>>();
+fn shared_addresses(a: &[Cow<'_, AddressEntry>], b: &[Cow<'_, AddressEntry>]) -> Option<Shared> {
+    let values = |entries: &[Cow<'_, AddressEntry>]| {
+        entries.iter().map(|e| e.value.clone()).collect::<Vec<_>>()
+    };
     let mut domains = BTreeSet::new();
     let mut addresses = BTreeSet::new();
-    for (i, j) in overlapping_pairs(&values(a), &values(b)) {
-        let pair = [&a[i], &b[j]];
+    let mut met = false;
+    overlapping_pairs(&values(a), &values(b), |i, j| {
+        met = true;
+        let pair = [&*a[i], &*b[j]];
         let named: Vec<&str> = pair.iter().filter_map(|e| domain_of(e)).collect();
         if named.is_empty() {
-            addresses.extend(pair.iter().map(|e| e.value.to_string()));
+            for e in pair {
+                sample(&mut addresses, e.value.to_string());
+            }
         } else {
-            domains.extend(named.into_iter().map(bare));
+            for domain in named {
+                sample(&mut domains, bare(domain));
+            }
         }
-    }
-    if domains.is_empty() && addresses.is_empty() {
-        return None;
-    }
-    Some(Shared {
-        domains: domains.into_iter().take(SAMPLES).collect(),
-        addresses: addresses.into_iter().take(SAMPLES).collect(),
+        // Both kinds of sample are full: the rest only repeats them.
+        if domains.len() < SAMPLES || addresses.len() < SAMPLES {
+            ControlFlow::Continue(())
+        } else {
+            ControlFlow::Break(())
+        }
+    });
+    met.then(|| Shared {
+        domains: domains.into_iter().collect(),
+        addresses: addresses.into_iter().collect(),
         everything: false,
     })
 }
@@ -565,7 +688,8 @@ mod tests {
             .iter()
             .map(|(destination, addresses)| Side {
                 destination,
-                addresses,
+                addresses: addresses.iter().map(Cow::Borrowed).collect(),
+                exit: destination.exits[0].clone(),
             })
             .collect();
         find(&sides, &groups(), &clients())
@@ -687,6 +811,41 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn an_overlap_whose_line_was_not_written_is_told_later() {
+            let core = Service::new(
+                FakeDriver::new(state()),
+                FakeFetcher::new(),
+                Store::open_memory(),
+            );
+            let lan = || Members::some([NetworkId("lan".into())], []).unwrap();
+            applied(
+                &core,
+                destination(1, DestinationKind::Domains, 0, "wg"),
+                lan(),
+                video(),
+            )
+            .await;
+            core.note_overlaps(10, &state()).await;
+            applied(
+                &core,
+                destination(2, DestinationKind::Domains, 0, "wan"),
+                lan(),
+                video(),
+            )
+            .await;
+            let journal = |fail| core.store().write(move |repo| repo.fail_journal(fail));
+
+            journal(true).await.unwrap();
+            core.note_overlaps(20, &state()).await;
+            journal(false).await.unwrap();
+            assert_eq!(overlap_events(&core).await, []);
+
+            core.note_overlaps(30, &state()).await;
+            core.note_overlaps(40, &state()).await;
+            assert_eq!(overlap_events(&core).await.len(), 1);
+        }
+
+        #[tokio::test]
         async fn overlaps_seen_at_start_are_not_journaled() {
             let core = Service::new(
                 FakeDriver::new(state()),
@@ -712,6 +871,227 @@ mod tests {
             core.note_overlaps(20, &state()).await;
             assert_eq!(overlap_events(&core).await, []);
         }
+    }
+
+    mod model {
+        use super::*;
+        use crate::{
+            driver::RuleTarget,
+            model::{ResolutionId, ResolutionStatus, RuleId},
+            store::Stored,
+        };
+
+        /// `d` applied as tracked by `resolved`, linked to rule `rule`.
+        fn entry(d: Destination, resolved: &[&str], rule: Option<&str>) -> DestinationEntry {
+            let resolution = Resolution {
+                id: ResolutionId(d.id.0),
+                destination: d.id,
+                config_hash: String::new(),
+                created_at: 0,
+                status: ResolutionStatus::Current,
+                entries: resolved
+                    .iter()
+                    .map(|a| from("video.example.com", a))
+                    .collect(),
+                dropped: Vec::new(),
+            };
+            DestinationEntry {
+                stored: Stored {
+                    applied: Some(d),
+                    draft: None,
+                },
+                addresses: Vec::new(),
+                applied_addresses: Vec::new(),
+                resolved: Some(resolution.clone()),
+                applied_resolved: Some(resolution.clone()),
+                rule_id: rule.map(|r| RuleId(r.into())),
+                synced: Some(resolution),
+                active_exit: None,
+            }
+        }
+
+        fn model_of(entries: Vec<DestinationEntry>) -> EffectiveModel {
+            EffectiveModel {
+                groups: groups()
+                    .into_iter()
+                    .map(|(id, g)| {
+                        let stored = Stored {
+                            applied: Some(g),
+                            draft: None,
+                        };
+                        (id, stored)
+                    })
+                    .collect(),
+                destinations: entries
+                    .into_iter()
+                    .map(|e| (e.stored.applied.as_ref().unwrap().id, e))
+                    .collect(),
+            }
+        }
+
+        fn live(id: &str, exit: &str) -> RouterRule {
+            RouterRule {
+                id: Some(RuleId(id.into())),
+                name: id.into(),
+                enabled: true,
+                kill_switch: false,
+                sources: Members::All,
+                target: RuleTarget::Everything,
+                exit: ExitId(exit.into()),
+                revision: String::new(),
+            }
+        }
+
+        fn state(rules: Vec<RouterRule>) -> RouterState {
+            RouterState {
+                networks: Vec::new(),
+                clients: clients(),
+                exits: Vec::new(),
+                rules,
+            }
+        }
+
+        #[test]
+        fn tracked_lists_meet_by_their_resolved_addresses() {
+            let model = model_of(vec![
+                entry(
+                    destination(1, DestinationKind::Domains, 1, "wg"),
+                    &["203.0.113.1"],
+                    None,
+                ),
+                entry(
+                    destination(2, DestinationKind::Domains, 2, "wan"),
+                    &["203.0.113.1"],
+                    None,
+                ),
+            ]);
+            for overlaps in [
+                of_effective(&model, &state(Vec::new())),
+                of_applied(&model, &state(Vec::new())),
+            ] {
+                assert_eq!(overlaps.len(), 1);
+                assert_eq!(overlaps[0].domains, ["video.example.com"]);
+            }
+        }
+
+        #[test]
+        fn the_journal_judges_a_hand_edited_rule_by_the_routers_list() {
+            let model = model_of(vec![
+                entry(
+                    destination(1, DestinationKind::Domains, 1, "wg"),
+                    &["203.0.113.1"],
+                    Some("r1"),
+                ),
+                entry(
+                    destination(2, DestinationKind::Domains, 2, "wan"),
+                    &["203.0.113.1"],
+                    Some("r2"),
+                ),
+            ]);
+            let on = |id, exit, address: &str| RouterRule {
+                target: RuleTarget::Addresses {
+                    values: vec![AddressValue::parse(address).unwrap()],
+                    ports: Ports::default(),
+                },
+                ..live(id, exit)
+            };
+            // The first rule's address was changed on the router by hand.
+            let edited = state(vec![
+                on("r1", "wg", "203.0.113.2"),
+                on("r2", "wan", "203.0.113.1"),
+            ]);
+            assert_eq!(of_applied(&model, &edited), []);
+            let both = state(vec![
+                on("r1", "wg", "203.0.113.1"),
+                on("r2", "wan", "203.0.113.1"),
+            ]);
+            let overlaps = of_applied(&model, &both);
+            assert_eq!(
+                overlaps[0].domains,
+                ["video.example.com"],
+                "named by what is stored"
+            );
+        }
+
+        #[test]
+        fn the_exits_compared_are_the_ones_the_rules_send_to() {
+            let failover = |id| {
+                let mut d = destination(id, DestinationKind::Domains, 1, "wg");
+                d.exits = vec![ExitId("wg".into()), ExitId("wan".into())];
+                d
+            };
+            let model = model_of(vec![
+                entry(failover(1), &["203.0.113.1"], Some("r1")),
+                entry(failover(2), &["203.0.113.1"], Some("r2")),
+            ]);
+            let apart = state(vec![live("r1", "wg"), live("r2", "wan")]);
+            assert_eq!(
+                of_applied(&model, &apart).len(),
+                1,
+                "same lists, other exits"
+            );
+            let together = state(vec![live("r1", "wg"), live("r2", "wg")]);
+            assert_eq!(of_applied(&model, &together), []);
+        }
+    }
+
+    #[test]
+    fn other_failover_lists_on_one_exit_do_not_overlap() {
+        let mut failover = destination(1, DestinationKind::Domains, 1, "wg");
+        failover.exits.push(ExitId("wan".into()));
+        let overlaps = find_in(&[
+            (failover, video()),
+            (destination(2, DestinationKind::Domains, 2, "wg"), video()),
+        ]);
+        assert_eq!(overlaps, []);
+    }
+
+    #[test]
+    fn all_traffic_meets_every_port() {
+        let mut everything = destination(1, DestinationKind::Everything, 1, "wg");
+        everything.ports = Ports::parse("80").unwrap();
+        let mut web = destination(2, DestinationKind::Domains, 1, "wan");
+        web.ports = Ports::parse("443").unwrap();
+        let overlaps = find_in(&[(everything, Vec::new()), (web, video())]);
+        assert_eq!(overlaps.len(), 1);
+    }
+
+    #[test]
+    fn all_devices_with_a_named_device_rank_as_all_devices() {
+        let mut both = destination(1, DestinationKind::Domains, 4, "wg");
+        both.groups.insert(GroupId(2));
+        let overlaps = find_in(&[
+            (both, video()),
+            (destination(2, DestinationKind::Domains, 2, "wan"), video()),
+        ]);
+        assert_eq!(overlaps[0].winner, Some(DestinationId(2)));
+        assert_eq!(overlaps[0].why, Some(Why::DeviceOverAll));
+    }
+
+    #[test]
+    fn many_shared_addresses_name_a_few_of_each_kind() {
+        let typed = |a: &str| AddressEntry {
+            origin: Origin::Manual,
+            ..from("x", a)
+        };
+        let mut a: Vec<AddressEntry> = (1..=40)
+            .map(|i| from(&format!("d{i}.example.com"), &format!("198.51.100.{i}")))
+            .collect();
+        a.push(typed("203.0.113.7"));
+        let b: Vec<AddressEntry> = (1..=40)
+            .map(|i| typed(&format!("198.51.100.{i}")))
+            .chain([typed("203.0.113.7")])
+            .collect();
+        let overlaps = find_in(&[
+            (destination(1, DestinationKind::Addresses, 1, "wg"), a),
+            (destination(2, DestinationKind::Addresses, 2, "wan"), b),
+        ]);
+        assert_eq!(overlaps[0].domains.len(), SAMPLES);
+        assert_eq!(
+            overlaps[0].addresses,
+            ["203.0.113.7/32"],
+            "a sparse kind is still found"
+        );
     }
 
     #[test]
