@@ -147,6 +147,7 @@ struct Drift {
 impl Drift {
     fn of(model: &EffectiveModel, state: &RouterState) -> Drift {
         let mut drift = Drift::default();
+        let names = UniforkNames::of(model);
         for (&id, entry) in &model.destinations {
             let (Some(destination), Some(rule_id)) = (&entry.stored.applied, &entry.rule_id) else {
                 continue;
@@ -163,7 +164,7 @@ impl Drift {
                 continue;
             };
             let mut fields = BTreeSet::new();
-            if !same_name(&live.name, &destination.name) {
+            if !names.gave(id, destination, &live.name) {
                 fields.insert(Field::Name);
             }
             if live.enabled != destination.enabled {
@@ -220,7 +221,41 @@ fn applied_groups<'a>(
         .collect()
 }
 
-/// A rule name UniFork gave `base`: itself, or with " (2)"… when another
+/// The rule names UniFork gives the applied destinations.
+struct UniforkNames {
+    assigned: BTreeMap<DestinationId, String>,
+    /// Names more than one applied destination has.
+    shared: BTreeSet<String>,
+}
+
+impl UniforkNames {
+    fn of(model: &EffectiveModel) -> UniforkNames {
+        let applied = model.applied_only();
+        let mut seen = BTreeSet::new();
+        let shared = applied
+            .destinations
+            .values()
+            .filter_map(|e| e.stored.applied.as_ref())
+            .filter(|d| !seen.insert(d.name.clone()))
+            .map(|d| d.name.clone())
+            .collect();
+        UniforkNames {
+            assigned: rule_names(&applied),
+            shared,
+        }
+    }
+
+    /// Whether UniFork named the rule `rule`: the name Apply writes for it
+    /// (a destination without one writes no rule and keeps its own),
+    /// or, while another destination has its name, that name with any
+    /// suffix, as which of them takes which suffix follows the others.
+    fn gave(&self, id: DestinationId, destination: &Destination, rule: &str) -> bool {
+        self.assigned.get(&id).unwrap_or(&destination.name) == rule
+            || (self.shared.contains(&destination.name) && same_name(rule, &destination.name))
+    }
+}
+
+/// `base` itself, or with " (2)"… as UniFork names a rule when another
 /// destination had the name first (R18).
 fn same_name(rule: &str, base: &str) -> bool {
     rule == base
@@ -928,6 +963,57 @@ mod tests {
             .unwrap();
         apply_all(service).await;
         d
+    }
+
+    #[tokio::test]
+    async fn a_suffix_given_by_hand_is_a_rename_one_unifork_gave_is_not() {
+        let service = service();
+        let d = fixed(&service).await;
+        let rule = rule_id(&service, d).await;
+        service
+            .driver()
+            .external_edit(&rule, |r| r.name = "Сайты (2)".into());
+
+        look(&service, NOW).await;
+
+        assert_eq!(
+            applied(&service, d).await.name,
+            "Сайты (2)",
+            "no other has the name"
+        );
+
+        let other = service
+            .store()
+            .write(move |repo| {
+                let mut destination = sites(&[]);
+                destination.name = "Twin".into();
+                destination.kind = DestinationKind::Addresses;
+                destination.groups = BTreeSet::from([GroupId(1)]);
+                destination.exits = vec![ExitId("vpn".into())];
+                let other = repo.save_destination_draft(
+                    None,
+                    destination.clone(),
+                    manual(&["192.0.2.20"]),
+                )?;
+                destination.id = d;
+                repo.save_destination_draft(Some(d), destination, manual(&["192.0.2.10"]))?;
+                Ok(other)
+            })
+            .await
+            .unwrap();
+        apply_all(&service).await;
+        assert_eq!(rule_of(&service, d).await.name, "Twin");
+        assert_eq!(rule_of(&service, other).await.name, "Twin (2)");
+        let before = kinds(&service).await.len();
+
+        look(&service, LATER).await;
+
+        assert_eq!(
+            kinds(&service).await.len(),
+            before,
+            "the names UniFork gave"
+        );
+        assert_eq!(applied(&service, other).await.name, "Twin");
     }
 
     #[tokio::test]
