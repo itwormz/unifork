@@ -25,11 +25,6 @@ reviews:
     - "!target/**"
     - "!ui/node_modules/**"
     - "!ui/dist/**"
-    # Release PR only, removed before it merges: the tests were reviewed in
-    # their pull requests into dev, so the rest fits in one review.
-    - "!tests/**"
-    - "!ui/tests/**"
-    - "!**/*.test.ts"
 
   path_instructions:
     - path: "src/**"
