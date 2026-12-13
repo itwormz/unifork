@@ -894,4 +894,25 @@ mod tests {
         let again = service.refresh_due(LATER + 2).await.unwrap();
         assert!(again.synced.is_empty(), "nothing is left to retry");
     }
+
+    /// A lagging destination that is also due and refreshes to the same
+    /// addresses still gets its sync retried in the same run.
+    #[tokio::test]
+    async fn unchanged_refresh_does_not_defer_pending_sync() {
+        let service = service();
+        let (d, _, _) = applied_once(&service).await;
+        answer(&service, &["192.0.2.2"]);
+        let down = DriverError::Unavailable("нет связи".into());
+        service.driver().fail_next(FakeOp::Update, down);
+        let RefreshOutcome::NewCurrent(second, _) = refresh(&service, d, LATER).await else {
+            panic!("a new address must give a current version");
+        };
+
+        let run = service.refresh_now(LATER + 1).await.unwrap();
+
+        assert_eq!(run.refreshed, vec![(d, RefreshOutcome::Unchanged)]);
+        assert_eq!(run.synced.len(), 1);
+        assert_eq!(synced(&service, d).await, Some(second));
+        assert_eq!(targets(&rule_of(&service, d).await), set(&["192.0.2.2"]));
+    }
 }

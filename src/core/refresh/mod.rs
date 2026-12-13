@@ -411,7 +411,12 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             run.refreshed.push((id, outcome));
         }
         for id in lagging {
-            if run.refreshed.iter().any(|(done, _)| *done == id) {
+            // A new Current version was just synced; any other outcome leaves
+            // the version the lag is behind, and its retry, as they were.
+            let synced_now = run.refreshed.iter().any(|(done, outcome)| {
+                *done == id && matches!(outcome, RefreshOutcome::NewCurrent(..))
+            });
+            if synced_now {
                 continue;
             }
             let report = self.sync_destination(id, now).await;
