@@ -134,7 +134,7 @@ function cardNames(m: Model, pick: <T>(s: Stored<T>) => T | null = current): (ke
 }
 
 /** A journal object (`destination:5`, `exit:wg0`, `router`) by name. */
-/** The plan item, and journal object, of the local settings. */
+/** The plan item, and journal object, of the local settings (also named in queue.ts). */
 export const SETTINGS_ITEM = "settings:portable";
 
 export const objectTitle = (m: Model, object: string): string =>

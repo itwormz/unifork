@@ -1,5 +1,5 @@
 import { isKey, plural, t, words, type Key } from "../i18n";
-import { SETTINGS_ITEM, current, destinationName } from "./model";
+import { current, destinationName } from "./model";
 import type { ApplyItemView, CodeView, Model, PlanAction, PlanItemView, Stored } from "../server/types";
 
 export type QueueSummary = {
@@ -107,7 +107,7 @@ export const divergedText = (destinations: number[], titles: Record<number, stri
  * (`group:2`, `destination:3`); the bare id when nothing matches.
  */
 export function resultTitle(id: string, m: Model): string {
-  if (id === SETTINGS_ITEM) return t("transfer.localSettings");
+  if (id === "settings:portable") return t("transfer.localSettings");
   const [kind, raw] = id.split(":");
   const n = Number(raw);
   if (kind === "group") {
@@ -147,7 +147,7 @@ export function objectId(id: string): { kind: "group" | "destination"; id: numbe
  * The server's title when neither names it.
  */
 export function planTitle(item: PlanItemView, m: Model): string {
-  if (item.id === SETTINGS_ITEM) return t("transfer.localSettings");
+  if (item.id === "settings:portable") return t("transfer.localSettings");
   const [kind, raw] = item.id.split(":");
   const n = Number(raw);
   if (item.action === "delete") return item.rule_name ? t("queue.ruleTitle", { name: item.rule_name }) : item.title;
