@@ -10,7 +10,7 @@ use super::{
     plan::{self, DestinationEntry, EffectiveModel},
 };
 use crate::{
-    driver::{Capabilities, ExitStatus, RouterDriver, RouterState},
+    driver::{Capabilities, DriverError, ExitStatus, RouterDriver, RouterState},
     fetch::Fetcher,
     model::{DestinationId, ExitId, Level, Timestamp},
 };
@@ -77,6 +77,15 @@ fn eligible(entry: &DestinationEntry) -> bool {
         .applied
         .as_ref()
         .is_some_and(|d| d.exits.len() >= 2 && d.enabled && d.read_only.is_none())
+}
+
+/// The driver says the change was not made: refused, raced or not writable.
+/// Otherwise it may have gone through.
+fn wrote_nothing(error: &DriverError) -> bool {
+    matches!(
+        error,
+        DriverError::Rejected(_) | DriverError::Conflict | DriverError::Unsupported(_)
+    )
 }
 
 impl<D: RouterDriver, F: Fetcher> Service<D, F> {
@@ -273,7 +282,8 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 text,
             )
             .await;
-            return true;
+            // A refusal leaves the router as it was read: the look stays valid.
+            return !wrote_nothing(&error);
         }
         let active = to.clone();
         let saved = self
@@ -304,7 +314,7 @@ mod tests {
     use super::*;
     use crate::{
         driver::{
-            DriverError, ExitKind, ExitStatus, RouterExit, RouterNetwork, RouterRule, RuleTarget,
+            ExitKind, ExitStatus, RouterExit, RouterNetwork, RouterRule, RuleTarget,
             fake::{FakeDriver, FakeOp},
         },
         fetch::fake::FakeFetcher,
@@ -731,6 +741,27 @@ mod tests {
         assert_eq!(count(&service, "switch_failed").await, 1);
         let events = service.events(None, 1000).await.unwrap();
         assert!(!format!("{events:?}").contains("PRIVATE"));
+    }
+
+    #[tokio::test]
+    async fn a_refused_switch_leaves_the_router_look_valid_an_unsure_one_does_not() {
+        for (error, wrote) in [
+            (DriverError::Rejected("no".into()), false),
+            (DriverError::Conflict, false),
+            (DriverError::Unavailable("timeout".into()), true),
+            (DriverError::Unverified("read-back".into()), true),
+        ] {
+            let (service, _, _) = service().await;
+            service.driver().fail_next(FakeOp::Update, error.clone());
+            set(&service, A, ExitStatus::Disconnected);
+            let state = service.observe(T0 + 30).await.unwrap();
+            let before = service.write_count();
+
+            service.failover(T0 + 30, &state).await;
+
+            assert_eq!(live_exit(&service), A);
+            assert_eq!(service.write_count() != before, wrote, "{error}");
+        }
     }
 
     #[tokio::test]
