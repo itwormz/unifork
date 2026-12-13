@@ -449,6 +449,7 @@ export const en: Record<keyof typeof ru, string> = {
   "code.waits_for_destinations": "waits for its destinations to apply",
   "code.sync_draft": "has a draft — updated on apply",
   "code.changed_on_router": "the rule was changed on the router outside UniFork",
+  "code.hand_edit": "the addresses were changed on the router by hand: keep them or restore tracking first",
   "code.needs_queue": "needs an apply through the queue",
   "code.held_empty": "the new address set is empty",
   "code.held_sharp_change": "sharp change: {before} before, {after} now",

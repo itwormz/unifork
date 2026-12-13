@@ -13,8 +13,8 @@ use super::{
 use crate::{
     driver::{Capabilities, ExitStatus, RouterRule, RouterState, RuleTarget},
     model::{
-        AddressEntry, Destination, DestinationId, DestinationKind, ExitId, Group, GroupId, Members,
-        Resolution, RuleId,
+        AddressEntry, AddressValue, Destination, DestinationId, DestinationKind, ExitId, Group,
+        GroupId, Members, Resolution, RuleId,
     },
     store::{Draft, Entity, Repo, StoreError, Stored},
 };
@@ -265,6 +265,49 @@ pub fn desired_rule(
 ) -> Result<RouterRule, Reason> {
     let target = target_of(destination, addresses, resolved)?;
     Ok(rule_with(destination, groups, target, exit))
+}
+
+/// A hand edit of a tracked list on the router: the live rule's addresses are
+/// unlike both the version UniFork wrote and the Current version of the
+/// applied config. Gives the live and the tracked addresses and the version
+/// tracked. Such a rule waits for the user to keep the router's list or to
+/// restore tracking; nothing else writes over it.
+pub(super) fn hand_edit<'a>(
+    entry: &'a DestinationEntry,
+    live: &'a RouterRule,
+) -> Option<(&'a [AddressValue], Vec<AddressValue>, &'a Resolution)> {
+    let destination = entry.stored.applied.as_ref()?;
+    if !matches!(
+        destination.kind,
+        DestinationKind::Domains | DestinationKind::List
+    ) {
+        return None;
+    }
+    let RuleTarget::Addresses { values, .. } = &live.target else {
+        return None;
+    };
+    // Only versions of the applied config tell what UniFork wrote and would
+    // write; a draft of another config waits for its apply.
+    let hash = SourceConfig::of(destination).map(|c| c.hash());
+    let of_config = |v: &&Resolution| Some(&v.config_hash) == hash.as_ref();
+    let synced = entry.synced.as_ref().filter(of_config)?;
+    let current = entry.applied_resolved.as_ref().filter(of_config)?;
+    let addresses = |version: &Resolution| match target_of(
+        destination,
+        &entry.applied_addresses,
+        Some(version),
+    ) {
+        Ok(RuleTarget::Addresses { values, .. }) => Some(values),
+        _ => None,
+    };
+    let (written, tracked) = (addresses(synced)?, addresses(current)?);
+    let set = |v: &[AddressValue]| v.iter().cloned().collect::<BTreeSet<_>>();
+    let live_set = set(values);
+    // Equal to the Current version: the sync only has to note it.
+    if live_set == set(&written) || live_set == set(&tracked) {
+        return None;
+    }
+    Some((values, tracked, current))
 }
 
 pub(super) fn target_of(
@@ -708,6 +751,11 @@ fn destination_item(
             }
             if unlinked.is_some() && live.name != name {
                 reasons.push(Reason::UnlinkedName);
+            }
+            // The router's hand-edited list stands until the user decides;
+            // any update would write the tracked addresses over it.
+            if hand_edit(entry, live).is_some() {
+                reasons.push(Reason::HandEdit);
             }
             desired.id = Some(rule_id.clone());
             (

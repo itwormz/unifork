@@ -19,14 +19,16 @@ use crate::{
         events::{self, kind},
         import::{import_new_rules, rule_name},
         ipcheck::CHECK_RULE,
-        plan::{DestinationEntry, EffectiveModel, normalized, rule_names, sources_of, target_of},
-        source::SourceConfig,
+        plan::{
+            DestinationEntry, EffectiveModel, hand_edit, normalized, rule_names, sources_of,
+            target_of,
+        },
     },
     driver::{RouterDriver, RouterRule, RouterState, RuleTarget},
     fetch::Fetcher,
     model::{
         AddressEntry, AddressValue, Destination, DestinationId, DestinationKind, Group, GroupId,
-        Level, Members, Origin, Resolution, RuleId, Timestamp,
+        Level, Members, Origin, RuleId, Timestamp,
     },
     store::{Draft, Entity, Repo, StoreError},
 };
@@ -207,10 +209,6 @@ fn nameable(sources: &Members) -> bool {
     !matches!(sources, Members::Some { networks, devices } if networks.is_empty() && devices.is_empty())
 }
 
-fn same_values(a: &[AddressValue], b: &[AddressValue]) -> bool {
-    a.iter().collect::<BTreeSet<_>>() == b.iter().collect::<BTreeSet<_>>()
-}
-
 /// Marks a changed target or ports in `fields`. For a tracked list, addresses
 /// unlike both the version written and the Current one are a hand edit.
 fn target_drift(
@@ -222,32 +220,14 @@ fn target_drift(
     match destination.kind {
         DestinationKind::Domains | DestinationKind::List => {
             // Another kind of target on a tracked list is left to the queue.
-            let RuleTarget::Addresses { values, ports } = &live.target else {
+            let RuleTarget::Addresses { ports, .. } = &live.target else {
                 return None;
             };
             if *ports != destination.ports {
                 fields.insert(Field::Ports);
             }
-            // Only versions of the applied config tell what UniFork wrote and
-            // would write; a draft of another config waits for its apply.
-            let hash = SourceConfig::of(destination).map(|c| c.hash());
-            let of_config = |v: &&Resolution| Some(&v.config_hash) == hash.as_ref();
-            let synced = entry.synced.as_ref().filter(of_config)?;
-            let current = entry.applied_resolved.as_ref().filter(of_config)?;
-            let addresses = |version: &Resolution| match target_of(
-                destination,
-                &entry.applied_addresses,
-                Some(version),
-            ) {
-                Ok(RuleTarget::Addresses { values, .. }) => Some(values),
-                _ => None,
-            };
-            let (written, tracked) = (addresses(synced)?, addresses(current)?);
-            // Equal to the Current version: the sync only has to note it.
-            if same_values(values, &written) || same_values(values, &tracked) {
-                return None;
-            }
-            Some(HandEdit::new(values.clone(), &tracked, current.created_at))
+            let (values, tracked, current) = hand_edit(entry, live)?;
+            Some(HandEdit::new(values.to_vec(), &tracked, current.created_at))
         }
         DestinationKind::Addresses
         | DestinationKind::RouterDomains
@@ -777,6 +757,7 @@ mod tests {
 
     use super::*;
     use crate::{
+        core::reason::Reason,
         core::{
             plan::EffectiveModel,
             sync::tests::{
@@ -1156,6 +1137,53 @@ mod tests {
         });
 
         assert!(hand_edits(&model(&service).await, &service.driver().state()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_unrelated_draft_does_not_write_over_a_hand_edit() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let mut draft = applied(&service, d).await;
+        draft.name = "Renamed".into();
+        service
+            .store()
+            .write(move |repo| repo.save_destination_draft(Some(d), draft, Vec::new()))
+            .await
+            .unwrap();
+
+        let plan = service.plan(LATER).await.unwrap();
+        let item = plan.iter().find(|i| i.affects == [d]).expect("an update");
+        assert!(item.blocked.contains(&Reason::HandEdit), "{item:?}");
+        service.apply(&BTreeSet::new(), LATER).await.unwrap();
+
+        assert_eq!(
+            targets(&rule_of(&service, d).await),
+            set(&["192.0.2.1", "203.0.113.9"]),
+            "the router's list stands"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_sync_tells_a_hand_edit_from_another_router_change() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        answer(&service, &["192.0.2.2"]);
+        refresh(&service, d, LATER).await;
+        let report = service.sync_destination(d, LATER).await.unwrap();
+        assert_eq!(
+            report.items,
+            [(d, ItemResult::Skipped(vec![Reason::HandEdit]))]
+        );
+
+        let rule = rule_id(&service, d).await;
+        service
+            .driver()
+            .external_edit(&rule, |r| r.target = RuleTarget::Everything);
+        let report = service.sync_destination(d, LATER).await.unwrap();
+        assert_eq!(
+            report.items,
+            [(d, ItemResult::Skipped(vec![Reason::ChangedOnRouter]))]
+        );
     }
 
     #[tokio::test]

@@ -448,6 +448,7 @@ export const ru = {
   "code.waits_for_destinations": "ждёт применения своих «Куда»",
   "code.sync_draft": "есть черновик — обновится при применении",
   "code.changed_on_router": "правило изменено в роутере мимо UniFork",
+  "code.hand_edit": "адреса изменены в роутере вручную: сначала оставьте их или верните отслеживание",
   "code.needs_queue": "нужно применение через очередь",
   "code.held_empty": "пустой набор адресов",
   "code.held_sharp_change": "резкое изменение: было {before}, стало {after}",

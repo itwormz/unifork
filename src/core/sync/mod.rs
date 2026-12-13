@@ -11,8 +11,8 @@ use super::{
     CoreError, ItemResult, Service,
     apply::{NOT_SAVED, driver_failure},
     plan::{
-        DestinationEntry, EffectiveModel, desired_exit, desired_rule, is_dirty, over_limit,
-        same_effect,
+        DestinationEntry, EffectiveModel, desired_exit, desired_rule, hand_edit, is_dirty,
+        over_limit, same_effect,
     },
     reason::Reason,
     source::SourceConfig,
@@ -209,7 +209,13 @@ fn step(
             return Step::Skip(Reason::NeedsQueue);
         };
         if !same_effect(&expected, live) {
-            return Step::Skip(Reason::ChangedOnRouter);
+            // A hand edit of the addresses waits for the user's choice and is
+            // journaled by drift; any other change is the sync's to report.
+            return Step::Skip(if hand_edit(entry, live).is_some() {
+                Reason::HandEdit
+            } else {
+                Reason::ChangedOnRouter
+            });
         }
     }
     let rule = RouterRule {
