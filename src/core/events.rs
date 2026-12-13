@@ -9,7 +9,7 @@ use super::{Service, apply::ItemResult, reason};
 use crate::{
     driver::{ExitStatus, RouterDriver, RouterState},
     fetch::Fetcher,
-    model::{DestinationId, Event, ExitId, Level, Timestamp},
+    model::{AddressValue, DestinationId, Event, ExitId, Level, Timestamp},
     store::StoreError,
 };
 
@@ -74,9 +74,10 @@ pub(super) struct Watch {
     /// Overlapping applied destinations already journaled; `None` before the
     /// first look, which only sets the baseline.
     pub(super) overlaps: Option<BTreeSet<(DestinationId, DestinationId)>>,
-    /// Hand edits of tracked addresses already journaled; `None` before the
-    /// first look, which only sets the baseline.
-    pub(super) hand_edits: Option<BTreeSet<DestinationId>>,
+    /// Hand edits of tracked addresses already journaled, with the router's
+    /// list each was journaled for; `None` before the first look, which only
+    /// sets the baseline.
+    pub(super) hand_edits: Option<BTreeMap<DestinationId, Vec<AddressValue>>>,
     /// Destinations whose rule was missing at the last look: a second miss in
     /// a row turns them off, so one odd read does not.
     pub(super) gone_once: BTreeSet<DestinationId>,

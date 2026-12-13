@@ -736,38 +736,48 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         }
     }
 
+    /// Journals each hand edit once: a later edit of the same rule to another
+    /// list is news again, and so is an edit whose entry was not written.
     async fn note_hand_edits(
         &self,
         now: Timestamp,
         model: &EffectiveModel,
         edits: &BTreeMap<DestinationId, HandEdit>,
     ) {
-        let seen: BTreeSet<DestinationId> = edits.keys().copied().collect();
-        let news: Vec<DestinationId> = {
+        let news: Vec<(DestinationId, Vec<AddressValue>)> = {
             let mut watch = self.watch();
-            let news = match &watch.hand_edits {
-                Some(known) => seen.difference(known).copied().collect(),
-                None => Vec::new(),
+            let Some(known) = watch.hand_edits.as_mut() else {
+                let seen = edits.iter().map(|(&id, e)| (id, e.router.clone()));
+                watch.hand_edits = Some(seen.collect());
+                return;
             };
-            watch.hand_edits = Some(seen);
-            news
+            known.retain(|id, _| edits.contains_key(id));
+            edits
+                .iter()
+                .filter(|&(id, edit)| known.get(id) != Some(&edit.router))
+                .map(|(&id, edit)| (id, edit.router.clone()))
+                .collect()
         };
-        for id in news {
+        for (id, router) in news {
             let name = model
                 .destinations
                 .get(&id)
                 .and_then(|e| e.stored.applied.as_ref())
                 .map(|d| d.name.clone())
                 .unwrap_or_default();
-            self.record(
-                now,
-                Level::Warn,
-                kind::HAND_EDIT,
-                &object(id),
-                events::params(Some(&name), None),
-                format!("\"{name}\": addresses were changed on the router by hand: updates wait for your choice"),
-            )
-            .await;
+            let written = self
+                .record(
+                    now,
+                    Level::Warn,
+                    kind::HAND_EDIT,
+                    &object(id),
+                    events::params(Some(&name), None),
+                    format!("\"{name}\": addresses were changed on the router by hand: updates wait for your choice"),
+                )
+                .await;
+            if let (true, Some(known)) = (written, self.watch().hand_edits.as_mut()) {
+                known.insert(id, router);
+            }
         }
     }
 
@@ -1623,6 +1633,50 @@ mod tests {
 
     /// A tracked destination with its LAN rule written, and the router's list
     /// edited by hand after a first look.
+    async fn hand_edit_entries(service: &TestService) -> usize {
+        let journaled = kinds(service).await;
+        journaled.iter().filter(|k| *k == kind::HAND_EDIT).count()
+    }
+
+    #[tokio::test]
+    async fn a_second_hand_edit_of_the_list_is_journaled_again() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        look(&service, NOW + 10).await;
+        assert_eq!(hand_edit_entries(&service).await, 1);
+
+        let rule = rule_id(&service, d).await;
+        service
+            .driver()
+            .external_edit(&rule, |r| r.kill_switch = !r.kill_switch);
+        look(&service, NOW + 20).await;
+        assert_eq!(hand_edit_entries(&service).await, 1, "the same list");
+
+        service.driver().external_edit(&rule, |r| {
+            r.target = RuleTarget::Addresses {
+                values: vec![value("198.51.100.9")],
+                ports: Ports::default(),
+            };
+        });
+        look(&service, NOW + 30).await;
+        assert_eq!(hand_edit_entries(&service).await, 2, "another list");
+    }
+
+    #[tokio::test]
+    async fn a_hand_edit_whose_entry_was_not_written_is_journaled_later() {
+        let service = service();
+        hand_edited(&service).await;
+        let fail = |fail| service.store().write(move |repo| repo.fail_journal(fail));
+        fail(true).await.unwrap();
+        look(&service, NOW + 10).await;
+        fail(false).await.unwrap();
+        assert_eq!(hand_edit_entries(&service).await, 0);
+
+        look(&service, NOW + 20).await;
+
+        assert_eq!(hand_edit_entries(&service).await, 1);
+    }
+
     async fn hand_edited(service: &TestService) -> DestinationId {
         let (d, _, _) = applied_once(service).await;
         look(service, NOW).await;
