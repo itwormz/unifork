@@ -9,7 +9,7 @@ pub use drift::{HandEdit, hand_edits};
 
 use super::{
     CoreError, ItemResult, Service,
-    apply::{NOT_SAVED, driver_failure},
+    apply::NOT_SAVED,
     plan::{
         DestinationEntry, EffectiveModel, desired_exit, desired_rule, hand_edit, is_dirty,
         over_limit, same_effect,
@@ -18,7 +18,7 @@ use super::{
     source::SourceConfig,
 };
 use crate::{
-    driver::{Capabilities, RouterDriver, RouterRule, RouterState, RuleTarget},
+    driver::{Capabilities, DriverError, RouterDriver, RouterRule, RouterState, RuleTarget},
     fetch::Fetcher,
     model::{
         DestinationId, ExitId, Group, Resolution, ResolutionId, ResolutionStatus, RuleId, Timestamp,
@@ -45,9 +45,9 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
     ) -> Result<SyncReport, CoreError> {
         let _guard = self.lock_write().await;
         let _ = now;
-        let result = self.sync_locked(id, None).await;
+        let result = self.sync_one(id, None).await;
         self.refresh();
-        result
+        Ok(result?.report(id))
     }
 
     /// Makes a version of the destination's effective config Current — a held
@@ -61,7 +61,10 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         let _ = now;
         let accepted = self.store.write(move |repo| accept(repo, id)).await?;
         let result = match accepted {
-            Some(destination) => self.sync_locked(destination, None).await,
+            Some(destination) => self
+                .sync_one(destination, None)
+                .await
+                .map(|s| s.report(destination)),
             None => Err(CoreError::OtherConfig),
         };
         self.refresh();
@@ -70,14 +73,16 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
 
     /// `over_hand_edit`: the user chose to write the tracked version shown
     /// over the hand edit, as the rule was then; a later look is a conflict.
-    async fn sync_locked(
+    /// An error before the router write is the call's; the write's own
+    /// failure is the destination's, in `Synced::Failed`.
+    async fn sync_one(
         &self,
         id: DestinationId,
         over_hand_edit: Option<&HandEdit>,
-    ) -> Result<SyncReport, CoreError> {
+    ) -> Result<Synced, CoreError> {
         let model = self.store.read(EffectiveModel::load).await?;
         let Some(entry) = model.destinations.get(&id).filter(|e| written(e)) else {
-            return Ok(SyncReport::default());
+            return Ok(Synced::Nothing);
         };
         // Over a hand edit go the addresses the applied state tracks, which
         // the notice showed, a draft or not: the draft waits for its apply,
@@ -87,34 +92,60 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             None => entry.resolved.as_ref(),
         };
         let Some(current) = current else {
-            return Ok(SyncReport::default());
+            return Ok(Synced::Nothing);
         };
         if over_hand_edit.is_some_and(|edit| edit.tracked != current.id) {
             // Tracking moved on since the notice: show the new one first.
-            let items = vec![(id, ItemResult::Conflict)];
-            return Ok(SyncReport { items });
+            return Ok(Synced::Moved);
         }
         if over_hand_edit.is_none() && is_dirty(&model, entry) {
-            let items = vec![(id, ItemResult::Skipped(vec![Reason::Draft]))];
-            return Ok(SyncReport { items });
+            return Ok(Synced::Skipped(Reason::Draft));
         }
         let state = self.driver.read_state().await?;
         let caps = self.driver.capabilities();
         let over = over_hand_edit.map(|edit| edit.rule_revision.as_str());
         let result = match step(&model, &state, &caps, entry, current, over) {
-            Step::Skip(reason) => ItemResult::Skipped(vec![reason]),
-            Step::Moved => ItemResult::Conflict,
+            Step::Skip(reason) => Synced::Skipped(reason),
+            Step::Moved => Synced::Moved,
             Step::Record => record(&self.store, id, current.id).await,
             Step::Write(rule_id, rule, revision) => {
                 match self.driver.update_rule(&rule_id, &rule, &revision).await {
                     Ok(()) => record(&self.store, id, current.id).await,
-                    Err(e) => driver_failure(e),
+                    Err(DriverError::Conflict) => Synced::Moved,
+                    Err(e) => Synced::Failed(e.into()),
                 }
             }
         };
-        Ok(SyncReport {
+        Ok(result)
+    }
+}
+
+/// What a sync came to for one destination. The failure keeps its class: the
+/// report flattens it to text, a choice on a hand edit answers with it.
+enum Synced {
+    /// No rule UniFork wrote, or no version to write.
+    Nothing,
+    Done,
+    Skipped(Reason),
+    /// The rule, or the tracked version, is not the one the sync was for.
+    Moved,
+    /// The router refused the write, or the record of it was not saved.
+    Failed(CoreError),
+}
+
+impl Synced {
+    fn report(self, id: DestinationId) -> SyncReport {
+        let result = match self {
+            Synced::Nothing => return SyncReport::default(),
+            Synced::Done => ItemResult::Applied,
+            Synced::Skipped(reason) => ItemResult::Skipped(vec![reason]),
+            Synced::Moved => ItemResult::Conflict,
+            Synced::Failed(CoreError::Store(e)) => ItemResult::Failed(format!("{NOT_SAVED}: {e}")),
+            Synced::Failed(e) => ItemResult::Failed(e.to_string()),
+        };
+        SyncReport {
             items: vec![(id, result)],
-        })
+        }
     }
 }
 
@@ -263,13 +294,13 @@ fn step(
     Step::Write(rule_id.clone(), Box::new(rule), live.revision.clone())
 }
 
-async fn record(store: &Store, id: DestinationId, version: ResolutionId) -> ItemResult {
+async fn record(store: &Store, id: DestinationId, version: ResolutionId) -> Synced {
     let saved = store
         .write(move |repo| repo.set_destination_synced(id, Some(version)))
         .await;
     match saved {
-        Ok(()) => ItemResult::Applied,
-        Err(e) => ItemResult::Failed(format!("{NOT_SAVED}: {e}")),
+        Ok(()) => Synced::Done,
+        Err(e) => Synced::Failed(CoreError::Store(e)),
     }
 }
 
