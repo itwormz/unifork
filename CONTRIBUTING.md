@@ -78,9 +78,10 @@ default.
   pull request why it changes nothing a user can see.
 
   ```sh
-  git diff origin/main -- '*.rs' > "$TMPDIR/release.diff"
-  cargo mutants --features fake-driver --in-diff "$TMPDIR/release.diff" \
-    -j 4 --output "$TMPDIR/mutants"
+  out="$(mktemp -d)"
+  git diff origin/main -- '*.rs' > "$out/release.diff"
+  cargo mutants --features fake-driver --in-diff "$out/release.diff" \
+    -j 4 --output "$out/mutants"
   ```
 
 - **Review certificate.** [sem](https://ataraxy-labs.github.io/sem/) shows
