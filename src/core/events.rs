@@ -41,6 +41,12 @@ pub mod kind {
     pub const CHECK_RULE_LEFT: &str = "check_rule_left";
     /// Two applied destinations started to catch the same traffic for different exits.
     pub const OVERLAP: &str = "overlap";
+    pub const RULE_CHANGED: &str = "rule_changed";
+    pub const RULE_GONE: &str = "rule_gone";
+    pub const RULE_NEW: &str = "rule_new";
+    pub const HAND_EDIT: &str = "hand_edit";
+    pub const HAND_EDIT_KEPT: &str = "hand_edit_kept";
+    pub const HAND_EDIT_RESTORED: &str = "hand_edit_restored";
 }
 
 /// How old a cached router read may be for `observe` to reuse it, in seconds.
@@ -68,6 +74,12 @@ pub(super) struct Watch {
     /// Overlapping applied destinations already journaled; `None` before the
     /// first look, which only sets the baseline.
     pub(super) overlaps: Option<BTreeSet<(DestinationId, DestinationId)>>,
+    /// Hand edits of tracked addresses already journaled; `None` before the
+    /// first look, which only sets the baseline.
+    pub(super) hand_edits: Option<BTreeSet<DestinationId>>,
+    /// Destinations whose rule was missing at the last look: a second miss in
+    /// a row turns them off, so one odd read does not.
+    pub(super) gone_once: BTreeSet<DestinationId>,
     /// The write count before the router read of the last `observe`.
     pub(super) read_at_write: u64,
 }

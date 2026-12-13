@@ -32,6 +32,7 @@ use crate::{
         refresh::is_stale,
         settings::refresh::load_settings,
         source::{SourceConfig, normalize_domain},
+        sync::{self, HandEdit},
         validate_exit_order,
     },
     driver::{
@@ -83,6 +84,14 @@ pub(super) fn routes<D: RouterDriver, F: Fetcher>() -> Router<Arc<App<D, F>>> {
         .route("/destinations/{id}/routing", put(set_routing::<D, F>))
         .route("/destinations/preview", post(preview::<D, F>))
         .route("/destinations/{id}/refresh", post(refresh::<D, F>))
+        .route(
+            "/destinations/{id}/hand-edit/keep",
+            post(keep_hand_edit::<D, F>),
+        )
+        .route(
+            "/destinations/{id}/hand-edit/restore",
+            post(restore_tracking::<D, F>),
+        )
         .route("/destinations/{id}/versions", get(versions::<D, F>))
         .route("/destinations/{id}/versions/{vid}", get(version::<D, F>))
         .route(
@@ -227,9 +236,9 @@ impl From<CoreError> for ApiError {
             CoreError::Diverged(ids) => return ApiError::Diverged(ids),
             CoreError::InUse(ids) => return ApiError::InUse(ids),
             CoreError::Driver(DriverError::Unavailable(_)) => StatusCode::SERVICE_UNAVAILABLE,
-            CoreError::Driver(DriverError::Conflict) | CoreError::OtherConfig => {
-                StatusCode::CONFLICT
-            }
+            CoreError::Driver(DriverError::Conflict)
+            | CoreError::OtherConfig
+            | CoreError::NoHandEdit => StatusCode::CONFLICT,
             CoreError::Driver(DriverError::Rejected(_) | DriverError::Unsupported(_)) => {
                 StatusCode::UNPROCESSABLE_ENTITY
             }
@@ -305,6 +314,8 @@ struct DestinationView<'a> {
     entry: &'a DestinationEntry,
     /// Only for a destination that has been refreshed.
     freshness: Option<Freshness>,
+    /// Its tracked addresses were edited on the router and wait for a choice.
+    hand_edit: Option<HandEdit>,
 }
 
 /// How current the addresses of a dynamic destination are.
@@ -392,6 +403,7 @@ async fn model<D: RouterDriver, F: Fetcher>(State(app): AppState<D, F>) -> ApiRe
             .values()
             .filter(|e| e.stored.draft.is_some())
             .count();
+    let mut hand_edits = sync::hand_edits(&model, &state);
     let view = ModelView {
         groups: model.groups.values().collect(),
         destinations: model
@@ -400,6 +412,7 @@ async fn model<D: RouterDriver, F: Fetcher>(State(app): AppState<D, F>) -> ApiRe
             .map(|(id, entry)| DestinationView {
                 entry,
                 freshness: freshness.remove(id).flatten(),
+                hand_edit: hand_edits.remove(id),
             })
             .collect(),
         exits: state
@@ -865,6 +878,28 @@ async fn refresh<D: RouterDriver, F: Fetcher>(
         .refresh_destination(DestinationId(id), clock())
         .await?;
     Ok(Json(RefreshView::from(outcome)).into_response())
+}
+
+/// Keeps the router's hand-edited addresses as a fixed list.
+async fn keep_hand_edit<D: RouterDriver, F: Fetcher>(
+    State(app): AppState<D, F>,
+    Path(id): Path<i64>,
+) -> ApiResult {
+    app.core()
+        .keep_hand_edit(DestinationId(id), clock())
+        .await?;
+    Ok(done())
+}
+
+/// Writes the tracked addresses over the router's hand edit.
+async fn restore_tracking<D: RouterDriver, F: Fetcher>(
+    State(app): AppState<D, F>,
+    Path(id): Path<i64>,
+) -> ApiResult {
+    app.core()
+        .restore_tracking(DestinationId(id), clock())
+        .await?;
+    Ok(done())
 }
 
 #[derive(Serialize)]

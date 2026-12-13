@@ -3,6 +3,10 @@
 //! when no draft touches the destination (D3), and only over a rule that is
 //! still what UniFork wrote last.
 
+mod drift;
+
+pub use drift::{HandEdit, hand_edits};
+
 use super::{
     CoreError, ItemResult, Service,
     apply::{NOT_SAVED, driver_failure},
@@ -41,7 +45,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
     ) -> Result<SyncReport, CoreError> {
         let _guard = self.lock_write().await;
         let _ = now;
-        let result = self.sync_locked(id).await;
+        let result = self.sync_locked(id, false).await;
         self.refresh();
         result
     }
@@ -57,14 +61,20 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         let _ = now;
         let accepted = self.store.write(move |repo| accept(repo, id)).await?;
         let result = match accepted {
-            Some(destination) => self.sync_locked(destination).await,
+            Some(destination) => self.sync_locked(destination, false).await,
             None => Err(CoreError::OtherConfig),
         };
         self.refresh();
         result
     }
 
-    async fn sync_locked(&self, id: DestinationId) -> Result<SyncReport, CoreError> {
+    /// `over_hand_edit`: the user chose to write the Current version over a
+    /// rule changed outside UniFork.
+    async fn sync_locked(
+        &self,
+        id: DestinationId,
+        over_hand_edit: bool,
+    ) -> Result<SyncReport, CoreError> {
         let model = self.store.read(EffectiveModel::load).await?;
         let entry = model.destinations.get(&id).filter(|e| written(e));
         let (Some(entry), Some(current)) = (entry, entry.and_then(|e| e.resolved.as_ref())) else {
@@ -76,7 +86,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         }
         let state = self.driver.read_state().await?;
         let caps = self.driver.capabilities();
-        let result = match step(&model, &state, &caps, entry, current) {
+        let result = match step(&model, &state, &caps, entry, current, over_hand_edit) {
             Step::Skip(reason) => ItemResult::Skipped(vec![reason]),
             Step::Record => record(&self.store, id, current.id).await,
             Step::Write(rule_id, rule, revision) => {
@@ -150,13 +160,15 @@ enum Step {
 /// gives (the expected one) and with the rule `current` gives (the desired
 /// one). Drafts are ruled out, so the applied destination and groups are the
 /// effective ones. The exit stays the live rule's while it is in the list:
-/// a sync changes addresses only.
+/// a sync changes addresses only. `over_hand_edit` writes whatever the rule
+/// holds now.
 fn step(
     model: &EffectiveModel,
     state: &RouterState,
     caps: &Capabilities,
     entry: &DestinationEntry,
     current: &Resolution,
+    over_hand_edit: bool,
 ) -> Step {
     let (Some(destination), Some(rule_id)) = (entry.stored.applied.as_ref(), &entry.rule_id) else {
         return Step::Skip(Reason::NeedsQueue);
@@ -189,14 +201,16 @@ fn step(
     if same_effect(&desired, live) {
         return Step::Record;
     }
-    // Only a version of the same config tells what UniFork wrote for this one.
-    let synced = entry.synced.as_ref();
-    let synced = synced.filter(|v| v.config_hash == current.config_hash);
-    let Some(expected) = synced.and_then(|v| rule_for(v).ok()) else {
-        return Step::Skip(Reason::NeedsQueue);
-    };
-    if !same_effect(&expected, live) {
-        return Step::Skip(Reason::ChangedOnRouter);
+    if !over_hand_edit {
+        // Only a version of the same config tells what UniFork wrote for this one.
+        let synced = entry.synced.as_ref();
+        let synced = synced.filter(|v| v.config_hash == current.config_hash);
+        let Some(expected) = synced.and_then(|v| rule_for(v).ok()) else {
+            return Step::Skip(Reason::NeedsQueue);
+        };
+        if !same_effect(&expected, live) {
+            return Step::Skip(Reason::ChangedOnRouter);
+        }
     }
     let rule = RouterRule {
         id: Some(rule_id.clone()),
@@ -236,17 +250,17 @@ mod tests {
         store::{Entity, Store},
     };
 
-    const NOW: Timestamp = 1_000_000;
-    const LATER: Timestamp = NOW + 3_600;
+    pub(super) const NOW: Timestamp = 1_000_000;
+    pub(super) const LATER: Timestamp = NOW + 3_600;
     const DOMAIN: &str = "a.example.com";
 
-    type TestService = Service<FakeDriver, FakeFetcher>;
+    pub(super) type TestService = Service<FakeDriver, FakeFetcher>;
 
-    fn ip(text: &str) -> IpAddr {
+    pub(super) fn ip(text: &str) -> IpAddr {
         text.parse().unwrap()
     }
 
-    fn value(text: &str) -> AddressValue {
+    pub(super) fn value(text: &str) -> AddressValue {
         AddressValue::parse(text).unwrap()
     }
 
@@ -274,7 +288,7 @@ mod tests {
         }
     }
 
-    fn service() -> TestService {
+    pub(super) fn service() -> TestService {
         service_with_limit(2048)
     }
 
@@ -305,11 +319,11 @@ mod tests {
         service
     }
 
-    fn members(networks: &[&str]) -> Members {
+    pub(super) fn members(networks: &[&str]) -> Members {
         Members::some(networks.iter().map(|n| NetworkId((*n).into())), []).unwrap()
     }
 
-    fn sites(domains: &[&str]) -> Destination {
+    pub(super) fn sites(domains: &[&str]) -> Destination {
         Destination {
             id: DestinationId(0),
             name: "Сайты".into(),
@@ -327,7 +341,7 @@ mod tests {
         }
     }
 
-    fn manual(texts: &[&str]) -> Vec<AddressEntry> {
+    pub(super) fn manual(texts: &[&str]) -> Vec<AddressEntry> {
         texts
             .iter()
             .map(|t| AddressEntry {
@@ -341,7 +355,7 @@ mod tests {
             .collect()
     }
 
-    fn answer(service: &TestService, ips: &[&str]) {
+    pub(super) fn answer(service: &TestService, ips: &[&str]) {
         answer_for(service, DOMAIN, ips);
     }
 
@@ -352,7 +366,7 @@ mod tests {
 
     /// An applied destination resolving `DOMAIN`, with `manual` addresses of its own, and a
     /// routing draft through "vpn" from one group per network. Nothing is on the router yet.
-    async fn setup(
+    pub(super) async fn setup(
         service: &TestService,
         manual_entries: Vec<AddressEntry>,
         networks: &[&str],
@@ -378,7 +392,7 @@ mod tests {
     }
 
     /// Plans and applies everything; every item must go through.
-    async fn apply_all(service: &TestService) {
+    pub(super) async fn apply_all(service: &TestService) {
         service.plan(NOW).await.unwrap();
         let report = service.apply(&BTreeSet::new(), NOW).await.unwrap();
         for (id, result) in &report.items {
@@ -386,11 +400,15 @@ mod tests {
         }
     }
 
-    async fn refresh(service: &TestService, d: DestinationId, now: Timestamp) -> RefreshOutcome {
+    pub(super) async fn refresh(
+        service: &TestService,
+        d: DestinationId,
+        now: Timestamp,
+    ) -> RefreshOutcome {
         service.refresh_destination(d, now).await.unwrap()
     }
 
-    async fn rule_of(service: &TestService, d: DestinationId) -> RouterRule {
+    pub(super) async fn rule_of(service: &TestService, d: DestinationId) -> RouterRule {
         let id = service
             .store()
             .read(move |repo| repo.destination_rule(d))
@@ -406,22 +424,22 @@ mod tests {
             .expect("rule is on the router")
     }
 
-    async fn rule_id(service: &TestService, d: DestinationId) -> RuleId {
+    pub(super) async fn rule_id(service: &TestService, d: DestinationId) -> RuleId {
         rule_of(service, d).await.id.unwrap()
     }
 
-    fn targets(rule: &RouterRule) -> BTreeSet<AddressValue> {
+    pub(super) fn targets(rule: &RouterRule) -> BTreeSet<AddressValue> {
         match &rule.target {
             RuleTarget::Addresses { values, .. } => values.iter().cloned().collect(),
             other => panic!("not an address rule: {other:?}"),
         }
     }
 
-    fn set(texts: &[&str]) -> BTreeSet<AddressValue> {
+    pub(super) fn set(texts: &[&str]) -> BTreeSet<AddressValue> {
         texts.iter().map(|t| value(t)).collect()
     }
 
-    async fn synced(service: &TestService, d: DestinationId) -> Option<ResolutionId> {
+    pub(super) async fn synced(service: &TestService, d: DestinationId) -> Option<ResolutionId> {
         service
             .store()
             .read(move |repo| repo.destination_synced(d))
@@ -440,7 +458,9 @@ mod tests {
     }
 
     /// A destination applied with 192.0.2.1 for one group on the LAN.
-    async fn applied_once(service: &TestService) -> (DestinationId, GroupId, ResolutionId) {
+    pub(super) async fn applied_once(
+        service: &TestService,
+    ) -> (DestinationId, GroupId, ResolutionId) {
         let (d, groups) = setup(service, Vec::new(), &["lan"]).await;
         answer(service, &["192.0.2.1"]);
         let RefreshOutcome::NewCurrent(first, _) = refresh(service, d, NOW).await else {

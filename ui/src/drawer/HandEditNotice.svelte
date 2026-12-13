@@ -1,0 +1,150 @@
+<script lang="ts">
+  // The router's list of a tracked destination was edited by hand: what differs,
+  // and the two ways out side by side. Until a choice the router's list stands.
+  import { lang, t } from "../lib/i18n";
+  import { named, routerLine } from "../lib/model/handedits";
+  import * as realApi from "../lib/server/api";
+  import type { Destination, HandEdit } from "../lib/server/types";
+  import Button from "../ui/Button.svelte";
+  import Icon from "../ui/Icon.svelte";
+
+  interface Props {
+    d: Destination;
+    edit: HandEdit;
+    /** Another notice is shown too: only the router's list and short choices. */
+    compact?: boolean;
+    api?: Pick<typeof realApi, "keepHandEdit" | "restoreHandEdit">;
+    /** The model changed on the server: read it again. */
+    onchanged: () => Promise<boolean> | void;
+  }
+  let { d, edit, compact = false, api = realApi, onchanged }: Props = $props();
+
+  /** `domains` or `list`: how the destination is tracked. */
+  const by = $derived(d.kind === "List" ? "list" : "domains");
+  const time = $derived(
+    new Date(edit.tracked_at * 1000).toLocaleTimeString(lang.current, { hour: "2-digit", minute: "2-digit" }),
+  );
+
+  let busy = $state(false);
+  let error = $state<string | null>(null);
+
+  async function choose(action: (id: number) => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    error = null;
+    try {
+      await action(d.id);
+      await onchanged();
+    } catch (e) {
+      error = realApi.errorText(e);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<section class="hand-edit" role="note" aria-label={t("handEdit.title")}>
+  <h4><Icon name="warning" size={14} />{t("handEdit.title")}</h4>
+  <dl>
+    {#if !compact}
+      <dt>{t(`handEdit.by.${by}`)}</dt>
+      <dd>{t("handEdit.tracked", { n: edit.tracked_count, time })}</dd>
+    {/if}
+    <dt>{t("handEdit.onRouter")}</dt>
+    <dd>{routerLine(edit)}</dd>
+    {#if !compact}
+      <dt>{t("handEdit.now")}</dt>
+      <dd>{t(`handEdit.nowValue.${by}`)}</dd>
+    {/if}
+  </dl>
+  <div class="options">
+    <div class="option">
+      <h5>{t("handEdit.keepTitle")}</h5>
+      <ul>
+        <li>{t("handEdit.keepRouter", { n: edit.router_count })}</li>
+        {#if !compact}<li>{t("handEdit.keepKind")}</li>{/if}
+        <li>{t(`handEdit.keepStops.${by}`)}</li>
+      </ul>
+      <Button variant="secondary" disabled={busy} onclick={() => choose(api.keepHandEdit)}>
+        {t("handEdit.keep", { n: edit.router_count })}
+      </Button>
+    </div>
+    <div class="option">
+      <h5>{t(`handEdit.restoreTitle.${by}`)}</h5>
+      <ul>
+        <li>{t("handEdit.restoreRouter", { n: edit.tracked_count })}</li>
+        {#if edit.added_count > 0}<li>{t("handEdit.restoreDrops", { list: named(edit.added, edit.added_count) })}</li>{/if}
+        {#if edit.removed_count > 0 && !compact}
+          <li>{t("handEdit.restoreBrings", { list: named(edit.removed, edit.removed_count) })}</li>
+        {/if}
+        {#if !compact}<li>{t(`handEdit.restoreGoesOn.${by}`)}</li>{/if}
+      </ul>
+      <Button variant="secondary" disabled={busy} onclick={() => choose(api.restoreHandEdit)}>
+        {t("handEdit.restore", { n: edit.tracked_count })}
+      </Button>
+    </div>
+  </div>
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+</section>
+
+<style>
+  .hand-edit {
+    padding: 10px 12px;
+    border-radius: var(--radius);
+    background: var(--warn-card);
+    font-size: 13px;
+  }
+  h4 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 6px;
+    font-size: 13px;
+    color: var(--warning);
+  }
+  dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 3px 10px;
+    margin: 0;
+  }
+  dt {
+    color: var(--muted);
+  }
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .option {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--card);
+  }
+  h5 {
+    margin: 0;
+    font-size: 13px;
+  }
+  ul {
+    flex: 1;
+    margin: 0;
+    padding-left: 16px;
+    font-size: 12px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .error {
+    margin: 8px 0 0;
+    color: var(--danger);
+  }
+</style>

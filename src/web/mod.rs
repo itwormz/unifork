@@ -172,6 +172,8 @@ impl<D: RouterDriver, F: Fetcher> App<D, F> {
             self.core.note_overlaps(now, &state).await;
             self.core.sweep_checks(&state).await;
             self.core.run_pending_checks(now, &state).await;
+            // Last: it may take the write lock, which the steps above check against.
+            self.core.note_drift(now, &state).await;
         }
     }
 }
@@ -205,11 +207,8 @@ impl SyncProblem {
                         ItemResult::Conflict => {
                             problems.insert(SyncProblem::ChangedOnRouter);
                         }
-                        ItemResult::Skipped(reasons)
-                            if reasons.contains(&Reason::ChangedOnRouter) =>
-                        {
-                            problems.insert(SyncProblem::ChangedOnRouter);
-                        }
+                        // A rule edited outside is journaled where UniFork
+                        // takes the edit or asks about it (drift).
                         ItemResult::Applied | ItemResult::Skipped(_) => {}
                     }
                 }
@@ -496,7 +495,7 @@ mod tests {
         let app = app();
         let d = DestinationId(1);
         let refused = || report(ItemResult::Failed("PRIVATE-TEXT 192.0.2.7".into()));
-        let changed = || report(ItemResult::Skipped(vec![Reason::ChangedOnRouter]));
+        let changed = || report(ItemResult::Conflict);
 
         for tick in 0..3 {
             app.log_run(&run(d, refused()), NOW + tick).await;
@@ -517,5 +516,15 @@ mod tests {
         app.log_run(&run(d, report(ItemResult::Applied)), NOW).await;
         app.log_run(&run(d, refused()), NOW).await;
         assert_eq!(texts(&app).await.len(), 4);
+    }
+
+    /// A rule edited outside is journaled by the drift watch, not per sync.
+    #[tokio::test]
+    async fn a_sync_skipped_over_an_outside_edit_is_not_journaled() {
+        let app = app();
+        let d = DestinationId(1);
+        let skipped = report(ItemResult::Skipped(vec![Reason::ChangedOnRouter]));
+        app.log_run(&run(d, skipped), NOW).await;
+        assert_eq!(texts(&app).await, Vec::<String>::new());
     }
 }

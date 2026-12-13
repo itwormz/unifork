@@ -213,7 +213,10 @@ function destinationCard(m: Model, entry: DestinationEntry, d: Destination, v: R
     draft,
     tone: f?.stale || f?.last_error ? "warn" : tone,
     badges,
-    alerts: m.overlaps.some((o) => o.a === d.id || o.b === d.id) ? [t("badge.overlap")] : [],
+    alerts: [
+      ...(entry.hand_edit ? [t("badge.handEdit")] : []),
+      ...(m.overlaps.some((o) => o.a === d.id || o.b === d.id) ? [t("badge.overlap")] : []),
+    ],
     color,
   };
 }

@@ -60,6 +60,22 @@ test("discard_refused_by_the_router_names_the_destinations_and_the_way_out", asy
   }
 });
 
+test("decisions_show_a_count_and_open_the_object", async () => {
+  const onopen = vi.fn();
+  render(TopBar, { ...base, decisions: [{ key: "destination:3", title: "Видео" }], onopen });
+  const pill = screen.getByRole("button", { name: "Нужно решение · 1" });
+  expect(pill.getAttribute("aria-expanded")).toBe("false");
+  await fireEvent.click(pill);
+  await fireEvent.click(screen.getByRole("button", { name: /Видео/ }));
+  expect(onopen).toHaveBeenCalledWith("destination:3");
+  expect(screen.queryByRole("button", { name: /Видео/ })).toBeNull();
+});
+
+test("no_decisions_no_pill", () => {
+  render(TopBar, base);
+  expect(screen.queryByRole("button", { name: /Нужно решение/ })).toBeNull();
+});
+
 test("discard_cancel_keeps_drafts", async () => {
   const api = { discard: vi.fn() };
   render(TopBar, { ...base, api });

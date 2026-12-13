@@ -12,6 +12,7 @@ export function eventText(e: EventView, m: Model): string {
   if (!isKey(key)) return e.text;
   const values: Record<string, string> = { ...e.params, name: e.params.name ?? objectTitle(m, e.object) };
   if (e.params.reason !== undefined) values.reason = reasonOf(e);
+  if (e.params.fields !== undefined) values.fields = fieldsOf(e.params.fields);
   const missing = [...t(key).matchAll(/\{(\w+)\}/g)].some(([, name]) => !(name in values));
   return missing ? e.text : t(key, values);
 }
@@ -23,6 +24,18 @@ function reasonOf(e: EventView): string {
     return isKey(key) ? t(key) : reason;
   }
   return reasonText(reason, codesOf(e.params.codes));
+}
+
+/** `exit,kill_switch` → the fields in the current language. */
+function fieldsOf(codes: string): string {
+  return codes
+    .split(",")
+    .filter(Boolean)
+    .map((code) => {
+      const key = `drift.field.${code}`;
+      return isKey(key) ? t(key) : code;
+    })
+    .join(", ");
 }
 
 function codesOf(json: string | undefined): CodeView[] {

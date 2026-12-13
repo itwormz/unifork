@@ -51,3 +51,14 @@ test("overlap_event_names_the_likely_winner", () => {
   const unknown = event("overlap", { name: "Видео", other: "Офис", variant: "unknown" });
   expect(eventText(unknown, model())).toBe("«Видео» пересекается с «Офис»: какое правило сработает, решает роутер");
 });
+
+test("router_changes_are_worded_with_their_fields", () => {
+  const m = model();
+  expect(eventText(event("rule_changed", { name: "Офис", variant: "router", fields: "exit,kill_switch" }), m)).toBe(
+    "Правило «Офис» изменено на роутере — UniFork принял изменения: выход, Kill Switch",
+  );
+  expect(eventText(event("rule_gone", { name: "Офис" }), m)).toBe("Правило «Офис» удалено на роутере — «Куда» выключено в UniFork");
+  expect(eventText(event("hand_edit", { name: "Видео" }), m)).toBe(
+    "«Видео»: адреса изменены на роутере вручную — обновление приостановлено до решения",
+  );
+});

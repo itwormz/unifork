@@ -57,6 +57,8 @@ pub enum CoreError {
     OtherConfig,
     /// Delete refused: these destinations still lead to the exit.
     InUse(Vec<DestinationId>),
+    /// The destination's addresses carry no hand edit to resolve (any more).
+    NoHandEdit,
 }
 
 impl fmt::Display for CoreError {
@@ -72,6 +74,9 @@ impl fmt::Display for CoreError {
             CoreError::OtherConfig => f.write_str("the version belongs to another configuration"),
             CoreError::InUse(destinations) => {
                 write!(f, "exit is used by destinations: {}", joined(destinations))
+            }
+            CoreError::NoHandEdit => {
+                f.write_str("the router's addresses are no longer edited by hand")
             }
         }
     }

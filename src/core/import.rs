@@ -4,8 +4,8 @@ use super::{CoreError, ipcheck::CHECK_RULE};
 use crate::{
     driver::{RouterRule, RouterState, RuleTarget},
     model::{
-        AddressEntry, Destination, DestinationId, DestinationKind, GroupId, Members, Origin, Ports,
-        Timestamp, validate_name,
+        AddressEntry, Destination, DestinationId, DestinationKind, Group, GroupId, Members, Origin,
+        Ports, Timestamp, validate_name,
     },
     store::{Entity, Repo, Store, StoreError},
 };
@@ -39,20 +39,46 @@ pub async fn import_if_empty(
             if !repo.is_empty()? {
                 return Ok(ImportReport::default());
             }
-            import_rules(repo, &rules, now)
+            Ok(import_rules(repo, &rules, now, Vec::new(), 0)?.0)
         })
         .await?;
     Ok(report)
 }
 
+/// Imports rules made on the router after the first import, as that import
+/// would have: a rule whose sources match an applied group joins it. Returns
+/// the new destinations.
+pub(super) fn import_new_rules(
+    repo: &Repo,
+    rules: &[RouterRule],
+    now: Timestamp,
+) -> Result<Vec<DestinationId>, StoreError> {
+    let applied: Vec<Group> = repo
+        .groups()?
+        .into_iter()
+        .filter_map(|g| g.applied)
+        .collect();
+    let numbered = applied
+        .iter()
+        .filter_map(|g| g.name.strip_prefix("Group ")?.parse::<usize>().ok())
+        .max()
+        .unwrap_or(0);
+    let groups = applied.into_iter().map(|g| (g.members, g.id)).collect();
+    Ok(import_rules(repo, rules, now, groups, numbered)?.1)
+}
+
+/// `groups` are the groups a rule may join by its sources; `numbered` is the
+/// last "Group N" taken.
 fn import_rules(
     repo: &Repo,
     rules: &[RouterRule],
     now: Timestamp,
-) -> Result<ImportReport, StoreError> {
+    mut groups: Vec<(Members, GroupId)>,
+    mut numbered: usize,
+) -> Result<(ImportReport, Vec<DestinationId>), StoreError> {
     let mut report = ImportReport::default();
-    let mut groups: Vec<(Members, GroupId)> = Vec::new();
-    let mut numbered = 0;
+    let mut imported = Vec::new();
+    let first_numbered = numbered;
 
     for rule in rules {
         if matches!(&rule.sources, Members::Some { networks, devices } if networks.is_empty() && devices.is_empty())
@@ -65,6 +91,7 @@ fn import_rules(
             repo.promote(Entity::Destination(id))?;
             report.destinations += 1;
             report.read_only += 1;
+            imported.push(id);
             continue;
         }
         let (mut destination, addresses) = destination_of(rule, now);
@@ -108,16 +135,17 @@ fn import_rules(
             repo.set_active_exit(id, Some(&rule.exit))?;
         }
         report.destinations += 1;
+        imported.push(id);
     }
 
-    if numbered > 0 {
+    if numbered > first_numbered {
         repo.set_setting("rename_suggested", serde_json::json!(true))?;
     }
-    Ok(report)
+    Ok((report, imported))
 }
 
 /// The rule's own name when the model accepts it, otherwise a name derived from its id.
-fn rule_name(rule: &RouterRule) -> String {
+pub(super) fn rule_name(rule: &RouterRule) -> String {
     if let Ok(name) = validate_name(&rule.name) {
         return name;
     }

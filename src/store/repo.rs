@@ -223,16 +223,57 @@ impl<'a> Repo<'a> {
             check_address(&entry.value).map_err(|e| StoreError::Invalid(e.to_string()))?;
         }
         let id = self.save_draft(id.map(|id| id.0), d.clone())?;
+        self.replace_addresses(id, &addresses, true)?;
         self.conn.execute(
-            "DELETE FROM address_entries WHERE destination_id = ?1 AND draft = 1",
+            "UPDATE destinations SET draft_addresses = 1 WHERE id = ?1",
             [id],
         )?;
-        for entry in &addresses {
+        let id = DestinationId(id);
+        self.drop_destination_draft_if_unchanged(id, d)?;
+        Ok(id)
+    }
+
+    /// Takes what the router carries as the destination's applied state, with
+    /// its applied address list when given. A draft over it stays as it is.
+    pub fn adopt_destination(
+        &self,
+        mut d: Destination,
+        addresses: Option<&[AddressEntry]>,
+    ) -> Result<(), StoreError> {
+        d.name = validate_name(&d.name).map_err(|e| StoreError::Invalid(e.to_string()))?;
+        d.check().map_err(|e| StoreError::Invalid(e.to_string()))?;
+        let id = d.id.0;
+        self.require(Destination::TABLE, id)?;
+        let json = serde_json::to_string(&d).map_err(|e| corrupt(Destination::TABLE, e))?;
+        self.conn.execute(
+            "UPDATE destinations SET applied_json = ?1 WHERE id = ?2",
+            params![json, id],
+        )?;
+        if let Some(addresses) = addresses {
+            for entry in addresses {
+                check_address(&entry.value).map_err(|e| StoreError::Invalid(e.to_string()))?;
+            }
+            self.replace_addresses(id, addresses, false)?;
+        }
+        Ok(())
+    }
+
+    fn replace_addresses(
+        &self,
+        id: i64,
+        addresses: &[AddressEntry],
+        draft: bool,
+    ) -> Result<(), StoreError> {
+        self.conn.execute(
+            "DELETE FROM address_entries WHERE destination_id = ?1 AND draft = ?2",
+            params![id, draft],
+        )?;
+        for entry in addresses {
             self.conn.execute(
                 "INSERT OR REPLACE INTO address_entries
                  (destination_id, value, origin_json, comment, first_seen, last_confirmed,
                   watch_domain, draft)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     id,
                     entry.value.to_string(),
@@ -241,16 +282,11 @@ impl<'a> Repo<'a> {
                     entry.first_seen,
                     entry.last_confirmed,
                     entry.watch_domain,
+                    draft,
                 ],
             )?;
         }
-        self.conn.execute(
-            "UPDATE destinations SET draft_addresses = 1 WHERE id = ?1",
-            [id],
-        )?;
-        let id = DestinationId(id);
-        self.drop_destination_draft_if_unchanged(id, d)?;
-        Ok(id)
+        Ok(())
     }
 
     /// Replaces the destination's routing (groups, exits, switches) in its draft, laid over

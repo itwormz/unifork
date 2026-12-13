@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- UniFork follows rules changed outside it, by hand or by another UniFork: an edited rule is taken into UniFork (a draft keeps only what it changed itself, and a draft the router already carries is taken as applied), a deleted rule turns its destination off, a new rule is imported. Each is written to the journal once.
+- A hand edit of the addresses UniFork tracks by domains or a list waits for a choice: the map marks the destination, the top bar counts what needs a decision, and the destination overview tells both lists with two choices, to keep the router's addresses as a fixed list or to write the tracked ones back. Until then the router's list stands.
 - Overlap warnings: when two destinations send the same devices' traffic for the same addresses through different exits, the map marks both, the destination overview shows who, what and where it is likely to go, and the plan warns before applying. UniFi does not document which rule wins, so the forecast follows the observed order (a device rule over a network rule, addresses over domains) and says so; for equal rules it says the router decides. Each new overlap of applied rules is written to the journal once.
 
 ### Changed

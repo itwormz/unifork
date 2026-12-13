@@ -16,6 +16,7 @@
   import Select from "../ui/Select.svelte";
   import AddressList from "./AddressList.svelte";
   import DnsNow from "./DnsNow.svelte";
+  import HandEditNotice from "./HandEditNotice.svelte";
   import OverlapNotice from "./OverlapNotice.svelte";
   import { overlapsOf } from "../lib/model/overlaps";
 
@@ -112,6 +113,10 @@
 </script>
 
 {#if d.read_only}<p class="hint">{t("dest.readOnly", { reason: d.read_only })}</p>{/if}
+<!-- What waits for a choice first, then what only informs. -->
+{#if entry.hand_edit}
+  <HandEditNotice {d} edit={entry.hand_edit} compact={overlapsOf(model, d.id).length > 0} {onchanged} />
+{/if}
 {#each overlapsOf(model, d.id) as overlap (`${overlap.a}:${overlap.b}`)}
   <OverlapNotice {model} {overlap} id={d.id} {onopen} />
 {/each}

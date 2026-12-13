@@ -9,6 +9,7 @@
   import { route, startRouting } from "./lib/shell/route.svelte";
   import { startPolling, type Poller } from "./lib/server/poll";
   import { destinationKey, destinationTitles } from "./lib/model/model";
+  import { handEdits } from "./lib/model/handedits";
   import { narrow } from "./lib/board/drag";
   import type { Connection, Selection } from "./lib/model/links";
   import type { Model, UpdateStatus } from "./lib/server/types";
@@ -242,6 +243,8 @@
         {age}
         pending={model?.pending ?? 0}
         titles={model ? destinationTitles(model) : {}}
+        decisions={model ? handEdits(model) : []}
+        onopen={(key) => open(key, "overview")}
         onApply={() => go({ kind: "queue" })}
         ondiscard={refresh}
         onmenu={(button) => {

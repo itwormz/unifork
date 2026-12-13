@@ -100,7 +100,7 @@ impl EffectiveModel {
     /// The model as the last applies and syncs left it: no drafts, and no
     /// entity that was never applied. Rules are built from the synced
     /// version ([`Version::Synced`]).
-    fn applied_only(&self) -> EffectiveModel {
+    pub(super) fn applied_only(&self) -> EffectiveModel {
         let groups = self
             .groups
             .iter()
@@ -250,7 +250,7 @@ pub fn desired_rule(
     Ok(rule_with(destination, groups, target, exit))
 }
 
-fn target_of(
+pub(super) fn target_of(
     destination: &Destination,
     addresses: &[AddressEntry],
     resolved: Option<&Resolution>,
@@ -283,7 +283,7 @@ fn target_of(
     }
 }
 
-fn rule_with(
+pub(super) fn rule_with(
     destination: &Destination,
     groups: &[&Group],
     target: RuleTarget,
@@ -324,7 +324,7 @@ fn same_target(a: &RouterRule, b: &RouterRule) -> bool {
 }
 
 /// Order of addresses and domains carries no meaning on the router.
-fn normalized(target: &RuleTarget) -> RuleTarget {
+pub(super) fn normalized(target: &RuleTarget) -> RuleTarget {
     let mut target = target.clone();
     match &mut target {
         RuleTarget::Addresses { values, .. } => {
@@ -356,7 +356,7 @@ pub(super) fn over_limit(target: &RuleTarget, caps: &Capabilities) -> Option<Rea
 /// Rule name per routed destination, over all destinations by id: the
 /// destination name, then " (2)", " (3)"… for clashes between destinations
 /// only (R18).
-fn rule_names(model: &EffectiveModel) -> BTreeMap<DestinationId, String> {
+pub(super) fn rule_names(model: &EffectiveModel) -> BTreeMap<DestinationId, String> {
     let mut used: BTreeSet<String> = BTreeSet::new();
     let mut names = BTreeMap::new();
     for (&id, entry) in &model.destinations {

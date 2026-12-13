@@ -1897,3 +1897,60 @@ async fn tick_journals_router_loss_before_the_first_import() {
     let events = app.core().events(None, 10).await.unwrap();
     assert_eq!(kinds(events), ["router_lost", "router_back"]);
 }
+
+/// A hand edit of tracked addresses shows on the model and is resolved by keeping them.
+#[tokio::test]
+async fn hand_edit_shows_on_the_model_and_can_be_kept() {
+    let h = Harness::persistent().await;
+    answer(&h, "a.example.com", &["203.0.113.1"]);
+    let id = h
+        .create_destination(domains_body("Tracked", &["a.example.com"]))
+        .await;
+    let (status, _) = h
+        .send(Method::POST, "/api/v2/settings/refresh/status", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
+    let group = group_id(&model, "Group 1");
+    h.routing(id, json!({"groups": [group], "exits": ["vpn1"]}))
+        .await;
+    let (status, report) = h
+        .send(
+            Method::POST,
+            "/api/v2/plan/apply",
+            Some(json!({"confirmed": []})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{report}");
+    let rule = h
+        .driver()
+        .state()
+        .rules
+        .into_iter()
+        .find(|r| r.name == "Tracked")
+        .unwrap();
+    h.driver().external_edit(rule.id.as_ref().unwrap(), |r| {
+        r.target = RuleTarget::Addresses {
+            values: vec![
+                AddressValue::parse("203.0.113.1").unwrap(),
+                AddressValue::parse("203.0.113.9").unwrap(),
+            ],
+            ports: Default::default(),
+        };
+    });
+    h.app.core().refresh();
+
+    let entry = h.destination_entry(id).await;
+    assert_eq!(entry["hand_edit"]["router_count"], 2, "{entry}");
+    assert_eq!(entry["hand_edit"]["tracked_count"], 1);
+    assert_eq!(entry["hand_edit"]["added"], json!(["203.0.113.9/32"]));
+
+    let path = format!("/api/v2/destinations/{id}/hand-edit/keep");
+    let (status, body) = h.send(Method::POST, &path, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let entry = h.destination_entry(id).await;
+    assert_eq!(entry["hand_edit"], Value::Null);
+    assert_eq!(entry["applied"]["kind"], "Addresses");
+    let (status, _) = h.send(Method::POST, &path, None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "nothing left to resolve");
+}

@@ -81,10 +81,28 @@ export interface Freshness {
   domain_moved: DomainMoved[];
 }
 
+/** Tracked addresses edited on the router by hand, waiting for a choice. */
+export interface HandEdit {
+  /** How many addresses the rule holds on the router. */
+  router_count: number;
+  /** How many addresses tracking gives now: what bringing it back writes. */
+  tracked_count: number;
+  /** When the tracked addresses were resolved, Unix seconds. */
+  tracked_at: number;
+  /** Some of the addresses only the router has, and how many there are. */
+  added: string[];
+  added_count: number;
+  /** Some of the tracked addresses the router lacks, and how many there are. */
+  removed: string[];
+  removed_count: number;
+}
+
 export interface DestinationEntry extends Stored<Destination> {
   addresses: AddressEntry[];
   applied_addresses: AddressEntry[];
   freshness: Freshness | null;
+  /** Its tracked addresses were edited on the router and wait for a choice. */
+  hand_edit?: HandEdit | null;
   /** The router rule the destination writes, once there is one. */
   rule_id: string | null;
   /** The exit the rule was last written with. */
