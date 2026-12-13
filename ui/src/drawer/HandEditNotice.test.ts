@@ -117,6 +117,16 @@ test("a_list_is_worded_as_a_list", () => {
   expect(screen.getByText("По ссылке больше не обновляется")).toBeTruthy();
 });
 
+test("the_overview_words_the_choice_by_the_applied_source_under_a_draft", () => {
+  const m = handEdited();
+  const entry = m.destinations.find((s) => current(s)?.id === 3)!;
+  entry.draft = { Upsert: { ...entry.applied!, kind: "List", domains: [], list_url: "https://lists.example.com/a.txt" } };
+  render(DestinationOverview, { model: m, entry, d: current(entry)!, onchanged: vi.fn() } as never);
+  const note = screen.getByRole("note", { name: "Адреса изменили на роутере вручную" });
+  expect(within(note).getByText("По доменам")).toBeTruthy();
+  expect(within(note).queryByText("По ссылке")).toBeNull();
+});
+
 test("the_overview_puts_the_choice_first_and_short_beside_an_overlap", () => {
   const m = handEdited(overlapping());
   const entry = m.destinations.find((s) => current(s)?.id === 3)!;
