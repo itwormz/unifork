@@ -875,7 +875,7 @@ mod tests {
     use crate::{
         core::ItemResult,
         core::{
-            plan::EffectiveModel,
+            plan::{EffectiveModel, PlanKind},
             sync::tests::{
                 LATER, NOW, TestService, answer, answer_for, applied_once, apply_all, manual,
                 members, refresh, rule_id, rule_of, service, set, setup, sites, targets, value,
@@ -1277,6 +1277,59 @@ mod tests {
             .effective()
             .unwrap();
         assert_eq!(group.members, members(&["lan", "guest"]));
+    }
+
+    #[tokio::test]
+    async fn new_sources_take_a_new_group_another_draft_shares_without_moving_it() {
+        let service = service();
+        let d = fixed(&service).await;
+        let other = service
+            .store()
+            .write(move |repo| {
+                let mut destination = sites(&[]);
+                destination.name = "Второй".into();
+                destination.kind = DestinationKind::Addresses;
+                destination.groups = BTreeSet::from([GroupId(1)]);
+                destination.exits = vec![ExitId("vpn".into())];
+                repo.save_destination_draft(None, destination, manual(&["192.0.2.20"]))
+            })
+            .await
+            .unwrap();
+        apply_all(&service).await;
+        let guests = service
+            .store()
+            .write(move |repo| {
+                let guests = repo.save_group_draft(None, "Guests".into(), members(&["guest"]))?;
+                for id in [d, other] {
+                    let groups = BTreeSet::from([guests]);
+                    repo.save_routing(id, groups, vec![ExitId("vpn".into())], true, false)?;
+                }
+                Ok(guests)
+            })
+            .await
+            .unwrap();
+        let rule = rule_id(&service, d).await;
+        service
+            .driver()
+            .external_edit(&rule, |r| r.sources = members(&["guest"]));
+
+        look(&service, NOW).await;
+
+        assert_eq!(applied(&service, d).await.groups, BTreeSet::from([guests]));
+        assert_eq!(
+            applied(&service, other).await.groups,
+            BTreeSet::from([GroupId(1)]),
+            "the other destination still routes its applied sources"
+        );
+        assert_eq!(rule_of(&service, other).await.sources, members(&["lan"]));
+        let plan = service.plan(NOW).await.unwrap();
+        assert!(
+            plan.iter()
+                .any(|item| matches!(item.kind, PlanKind::UpdateRule(id, ..) if id == other)),
+            "its move to the group waits for its own Apply: {plan:?}"
+        );
+        apply_all(&service).await;
+        assert_eq!(rule_of(&service, other).await.sources, members(&["guest"]));
     }
 
     #[tokio::test]
