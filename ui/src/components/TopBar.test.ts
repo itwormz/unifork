@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { expect, test, vi } from "vitest";
 import TopBar from "./TopBar.svelte";
 import { ApiError } from "../lib/server/api";
+import { modals } from "../lib/shell/modals";
 import { toasts } from "../lib/shell/toast.svelte";
 
 const base = { title: "Карта", online: true, age: 12, pending: 3, onApply: () => {}, ondiscard: () => {} };
@@ -69,6 +70,25 @@ test("decisions_show_a_count_and_open_the_object", async () => {
   await fireEvent.click(screen.getByRole("button", { name: /Видео/ }));
   expect(onopen).toHaveBeenCalledWith("destination:3");
   expect(screen.queryByRole("button", { name: /Видео/ })).toBeNull();
+});
+
+test("the_decisions_list_gives_the_focus_back_and_counts_as_a_layer", async () => {
+  render(TopBar, { ...base, decisions: [{ key: "destination:3", title: "Видео" }], onopen: vi.fn() });
+  const pill = screen.getByRole("button", { name: "Нужно решение · 1" });
+  await fireEvent.click(pill);
+  // Open over a drawer, the list takes Escape before the drawer.
+  expect(modals.open).toBe(1);
+  const item = screen.getByRole("button", { name: /Видео/ });
+  item.focus();
+  await fireEvent.keyDown(item, { key: "Escape" });
+  expect(screen.queryByRole("button", { name: /Видео/ })).toBeNull();
+  expect(document.activeElement).toBe(pill);
+  expect(modals.open).toBe(0);
+
+  // A chosen decision leaves the focus on the pill, for the drawer to give back.
+  await fireEvent.click(pill);
+  await fireEvent.click(screen.getByRole("button", { name: /Видео/ }));
+  expect(document.activeElement).toBe(pill);
 });
 
 test("no_decisions_no_pill", () => {

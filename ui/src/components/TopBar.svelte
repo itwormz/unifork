@@ -5,6 +5,7 @@
   import Button from "../ui/Button.svelte";
   import Icon from "../ui/Icon.svelte";
   import StatusPill from "../ui/StatusPill.svelte";
+  import { modals } from "../lib/shell/modals";
   import { toast } from "../lib/shell/toast.svelte";
   import { divergedText } from "../lib/model/queue";
   import Confirm from "./Confirm.svelte";
@@ -44,6 +45,18 @@
     onopen,
   }: Props = $props();
   let listOpen = $state(false);
+  let toggle = $state<HTMLButtonElement>();
+  // Open, the list sits above the drawer and takes Escape first.
+  $effect(() => {
+    if (!listOpen) return;
+    modals.open++;
+    return () => modals.open--;
+  });
+  /** Closes the list with the focus back on its button: the focused item goes with the list. */
+  function closeList() {
+    toggle?.focus();
+    listOpen = false;
+  }
   /** Focus leaving the list and its button closes it. */
   function leave(e: FocusEvent) {
     const box = e.currentTarget as HTMLElement;
@@ -84,6 +97,7 @@
       <button
         type="button"
         class="need"
+        bind:this={toggle}
         aria-expanded={listOpen}
         onclick={() => (listOpen = !listOpen)}
         onkeydown={(e) => e.key === "Escape" && (listOpen = false)}
@@ -97,10 +111,11 @@
               <button
                 type="button"
                 onclick={() => {
-                  listOpen = false;
+                  // The drawer opened now gives the focus back to the list's button.
+                  closeList();
                   onopen?.(item.key);
                 }}
-                onkeydown={(e) => e.key === "Escape" && (listOpen = false)}
+                onkeydown={(e) => e.key === "Escape" && closeList()}
               >
                 <b>{item.title}</b><small>{t("top.decisionHandEdit")}</small>
               </button>
