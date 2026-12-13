@@ -1166,6 +1166,83 @@ mod tests {
     }
 
     #[test]
+    fn a_pair_overlaps_whichever_rule_comes_first() {
+        let mut router = destination(2, DestinationKind::RouterDomains, 1, "wg");
+        router.domains = vec!["example.com".into()];
+        let everything = destination(2, DestinationKind::Everything, 1, "wg");
+        for second in [router, everything] {
+            let first = destination(1, DestinationKind::Domains, 1, "wan");
+            let overlaps = find_in(&[(first, video()), (second, Vec::new())]);
+            assert_eq!(overlaps.len(), 1);
+            assert_eq!(overlaps[0].domains, ["video.example.com"]);
+        }
+    }
+
+    #[test]
+    fn two_rules_of_all_traffic_share_everything() {
+        let overlaps = find_in(&[
+            (
+                destination(1, DestinationKind::Everything, 1, "wg"),
+                Vec::new(),
+            ),
+            (
+                destination(2, DestinationKind::Everything, 1, "wan"),
+                Vec::new(),
+            ),
+        ]);
+        assert_eq!(overlaps.len(), 1);
+        assert!(overlaps[0].everything);
+    }
+
+    #[test]
+    fn all_traffic_meets_nothing_in_a_rule_that_holds_no_address() {
+        let overlaps = find_in(&[
+            (
+                destination(1, DestinationKind::Everything, 1, "wg"),
+                Vec::new(),
+            ),
+            (
+                destination(2, DestinationKind::Domains, 1, "wan"),
+                Vec::new(),
+            ),
+        ]);
+        assert_eq!(overlaps, []);
+    }
+
+    #[test]
+    fn router_domain_rules_meet_by_a_domain_they_both_name() {
+        let router = |id: i64, exit: &str, domains: &[&str]| {
+            let mut d = destination(id, DestinationKind::RouterDomains, 1, exit);
+            d.domains = domains.iter().map(|d| d.to_string()).collect();
+            (d, Vec::new())
+        };
+        let shared = find_in(&[
+            router(1, "wg", &["example.com", "example.net"]),
+            router(2, "wan", &["example.com"]),
+        ]);
+        assert_eq!(shared.len(), 1);
+        assert_eq!(shared[0].domains, ["example.com"]);
+        let apart = find_in(&[
+            router(1, "wg", &["example.com"]),
+            router(2, "wan", &["example.org"]),
+        ]);
+        assert_eq!(apart, []);
+    }
+
+    #[test]
+    fn a_router_domain_does_not_catch_other_names() {
+        for domain in ["example.org", "ideo.example.com"] {
+            let mut router = destination(1, DestinationKind::RouterDomains, 1, "wg");
+            router.domains = vec![domain.into()];
+            let overlaps = find_in(&[
+                (router, Vec::new()),
+                (destination(2, DestinationKind::Domains, 1, "wan"), video()),
+            ]);
+            assert_eq!(overlaps, [], "{domain}");
+        }
+    }
+
+    #[test]
     fn router_domain_catches_its_subdomains_and_loses_to_addresses() {
         let mut router = destination(1, DestinationKind::RouterDomains, 1, "wg");
         router.domains = vec!["Example.com.".into()];

@@ -915,4 +915,43 @@ mod tests {
         assert_eq!(synced(&service, d).await, Some(second));
         assert_eq!(targets(&rule_of(&service, d).await), set(&["192.0.2.2"]));
     }
+
+    /// Another destination's new version in the same run does not stand in
+    /// for the lagging one's retry.
+    #[tokio::test]
+    async fn another_destinations_new_version_does_not_defer_a_pending_sync() {
+        let service = service();
+        let (d, group, _) = applied_once(&service).await;
+        let other = service
+            .store()
+            .write(move |repo| {
+                let other =
+                    repo.save_destination_draft(None, sites(&["two.example"]), Vec::new())?;
+                repo.promote(Entity::Destination(other))?;
+                let exits = vec![ExitId("vpn".into())];
+                repo.save_routing(other, BTreeSet::from([group]), exits, true, false)?;
+                Ok(other)
+            })
+            .await
+            .unwrap();
+        answer_for(&service, "two.example", &["192.0.2.50"]);
+        refresh(&service, other, NOW).await;
+        apply_all(&service).await;
+        answer(&service, &["192.0.2.2"]);
+        let down = DriverError::Unavailable("нет связи".into());
+        service.driver().fail_next(FakeOp::Update, down);
+        let RefreshOutcome::NewCurrent(second, _) = refresh(&service, d, LATER).await else {
+            panic!("a new address must give a current version");
+        };
+        answer_for(&service, "two.example", &["192.0.2.51"]);
+
+        let run = service.refresh_now(LATER + 1).await.unwrap();
+
+        assert!(matches!(
+            run.refreshed.iter().find(|(id, _)| *id == other),
+            Some((_, RefreshOutcome::NewCurrent(..)))
+        ));
+        assert_eq!(synced(&service, d).await, Some(second));
+        assert_eq!(targets(&rule_of(&service, d).await), set(&["192.0.2.2"]));
+    }
 }

@@ -344,6 +344,20 @@ pub(super) fn fixture(path: PathBuf, valid_checksum: bool, accepted_bundle: bool
 mod tests {
     use super::*;
 
+    /// The fixtures hash their archives with `archive_digest` too, so it is
+    /// pinned here to the SHA-256 test vectors (FIPS 180-2).
+    #[test]
+    fn archive_digest_is_lowercase_sha256() {
+        assert_eq!(
+            archive_digest(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            archive_digest(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn availability_distinguishes_docker_systemd_and_read_only_binary() {
