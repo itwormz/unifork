@@ -65,6 +65,9 @@
     else active = shown.length > pinned.length ? pinned.length : -1;
   }
   function keydown(e: KeyboardEvent) {
+    // A key of an IME composition, the Enter that confirms it among them,
+    // belongs to the composed text.
+    if (e.isComposing) return;
     // Typing into the closed field starts a search instead of adding to the
     // shown choice: the character replaces the whole text.
     if (!open && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {

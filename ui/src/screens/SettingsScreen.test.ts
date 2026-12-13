@@ -319,7 +319,10 @@ test("router_device_typing_filters_but_only_a_pick_changes_the_choice", async ()
   await fireEvent.keyDown(pick, { key: "ArrowDown" });
   await fireEvent.keyDown(pick, { key: "Enter" });
   expect(pick.value).toBe("Laptop (192.0.2.22)");
+  // The Enter that confirms an IME composition only ends the composition.
   await fireEvent.input(pick, { target: { value: "pixel" } });
+  await fireEvent.keyDown(pick, { key: "Enter", isComposing: true });
+  expect(pick.value).toBe("pixel");
   await fireEvent.keyDown(pick, { key: "Enter" });
   expect(pick.value).toBe("Pixel (192.0.2.21)");
   expect(screen.queryByRole("listbox")).toBeNull();
