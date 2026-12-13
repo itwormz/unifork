@@ -7,6 +7,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Checking the IP of one VPN right after another no longer shows the previous VPN's address.
+
 ## [0.0.2] - 2026-12-12
 
 ### Added

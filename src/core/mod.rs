@@ -116,6 +116,8 @@ pub struct Service<D: RouterDriver, F: Fetcher> {
     watch: Mutex<Watch>,
     /// The machine's own MACs and local address, for self-detection.
     facts: Mutex<Arc<dyn LocalFacts>>,
+    /// The last IP check that succeeded: its rule may still route for a moment.
+    last_check: Mutex<Option<ipcheck::LastCheck>>,
     /// Reserved ranges the guards let through; only tests fill it.
     reserved_allowed: OnceLock<Vec<IpNet>>,
 }
@@ -190,6 +192,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             shown: Mutex::new(None),
             watch: Mutex::new(Watch::default()),
             facts: Mutex::new(Arc::new(SystemFacts)),
+            last_check: Mutex::new(None),
             reserved_allowed: OnceLock::new(),
         }
     }
