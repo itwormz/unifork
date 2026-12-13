@@ -577,6 +577,8 @@ export const ru = {
   "router.selfDevice.detectedNoName": "Определено: {mac}",
   "router.selfDevice.notDetected": "Не удалось определить — выберите вручную",
   "router.selfDevice.hint": "Нужно для проверки внешнего IP.",
+  "router.selfDevice.search": "Имя, IP или MAC",
+  "router.selfDevice.none": "Нет устройств с «{q}»",
   "dns.resolvers": "Резолверы по умолчанию",
   "dns.resolversHint": "По одному IP на строку. Пусто: DNS из DHCP.",
   "dns.domain": "Домен для проверки",

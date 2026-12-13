@@ -7,6 +7,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The UniFork device in router settings is picked in one field that filters the list as you type, by name, IP or MAC.
+
 ### Fixed
 
 - Checking the IP of one VPN right after another no longer shows the previous VPN's address.

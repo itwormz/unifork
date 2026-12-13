@@ -66,6 +66,19 @@ function fakeApi() {
   };
 }
 
+const DEVICE = "Устройство в списке клиентов";
+const picker = async () => (await screen.findByRole("combobox", { name: DEVICE })) as HTMLInputElement;
+/** Opens the device list and picks the device with this MAC, or «Automatic» for "". */
+async function pickDevice(mac: string) {
+  await fireEvent.click(await picker());
+  const options = screen.getAllByRole("option");
+  const option = options.find((o) => (mac ? optionText(o).includes(mac) : optionText(o) === "Автоматически"));
+  await fireEvent.click(option!);
+}
+/** An option as «label detail sub». */
+const optionText = (o: Element) => [...o.querySelectorAll(".label, .detail, .sub")].map((e) => e.textContent).join(" ");
+const listed = () => screen.getAllByRole("option").map(optionText);
+
 async function open(api = fakeApi(), section: Section = "router") {
   render(SettingsScreen, { api, clients: model().clients, section });
   return api;
@@ -121,8 +134,8 @@ test("router_tab_shows_no_secret_fields", async () => {
   expect(await screen.findByText("https://192.0.2.1")).toBeTruthy();
   expect(screen.getByText("default")).toBeTruthy();
   expect(screen.getByText("Токен")).toBeTruthy();
-  // Connection settings are read-only here; the only field searches the device list.
-  expect(container.querySelector("input:not([type=search]), textarea")).toBeNull();
+  // Connection settings are read-only here; the only field picks the device.
+  expect(container.querySelector("input:not([role=combobox]), textarea")).toBeNull();
   expect(document.body.textContent).not.toMatch(/SECRET/);
   expect(document.body.textContent).not.toMatch(/парол|password/i);
 });
@@ -243,45 +256,67 @@ test("router_settings_pick_the_device", async () => {
   const api = fakeApi();
   api.getRouterSettings.mockResolvedValueOnce({ self_device: "02:00:00:00:00:02", detected: null });
   await open(api);
-  const pick = (await screen.findByLabelText("Устройство в списке клиентов")) as HTMLSelectElement;
-  await vi.waitFor(() => expect(pick.value).toBe("02:00:00:00:00:02"));
-  expect(within(pick).getByRole("option", { name: "Автоматически" })).toBeTruthy();
-  expect(within(pick).getByRole("option", { name: "Laptop (192.0.2.22)" })).toBeTruthy();
-  expect(within(pick).getByRole("option", { name: "02:00:00:00:00:04 (203.0.113.7)" })).toBeTruthy();
+  const pick = await picker();
+  await vi.waitFor(() => expect(pick.value).toBe("Laptop (192.0.2.22)"));
+  await fireEvent.click(pick);
+  expect(listed()[0]).toBe("Автоматически");
+  const laptop = screen.getAllByRole("option").find((o) => optionText(o).startsWith("Laptop"))!;
+  expect(laptop.getAttribute("aria-selected")).toBe("true");
+  expect(laptop.textContent).toContain("192.0.2.22");
+  expect(laptop.textContent).toContain("02:00:00:00:00:02");
+  // A device without a name is listed by its MAC.
+  expect(listed()).toContain("02:00:00:00:00:04 203.0.113.7");
+  await fireEvent.keyDown(pick, { key: "Escape" });
+  expect(screen.queryByRole("listbox")).toBeNull();
   expect(screen.getByTitle("Нужно для проверки внешнего IP.")).toBeTruthy();
 
-  await fireEvent.change(pick, { target: { value: "02:00:00:00:00:01" } });
+  await pickDevice("02:00:00:00:00:01");
+  expect(pick.value).toBe("Pixel (192.0.2.21)");
   await fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
   expect(api.saveRouterSettings).toHaveBeenCalledWith({ self_device: "02:00:00:00:00:01" });
 
-  await fireEvent.change(pick, { target: { value: "" } });
+  await pickDevice("");
+  expect(pick.value).toBe("Автоматически");
   await fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
   expect(api.saveRouterSettings).toHaveBeenLastCalledWith({ self_device: null });
 });
 
-test("router_device_search_narrows_the_list_but_keeps_the_choice", async () => {
+test("router_device_typing_filters_but_only_a_pick_changes_the_choice", async () => {
   const api = fakeApi();
   api.getRouterSettings.mockResolvedValueOnce({ self_device: "02:00:00:00:00:02", detected: null });
   await open(api);
-  const pick = (await screen.findByLabelText("Устройство в списке клиентов")) as HTMLSelectElement;
-  await vi.waitFor(() => expect(pick.value).toBe("02:00:00:00:00:02"));
-  const names = () => within(pick).getAllByRole("option").map((o) => o.textContent);
-  const all = names();
+  const pick = await picker();
+  await vi.waitFor(() => expect(pick.value).toBe("Laptop (192.0.2.22)"));
+  await fireEvent.click(pick);
+  const all = listed();
 
-  const search = screen.getByRole("searchbox", { name: "Поиск устройства" });
-  await fireEvent.input(search, { target: { value: "laptop" } });
-  expect(names()).toContain("Laptop (192.0.2.22)");
-  expect(names()).toContain("Автоматически");
-  expect(names().length).toBeLessThan(all.length);
-  // The chosen device stays, so a search never changes the choice by itself.
-  expect(pick.value).toBe("02:00:00:00:00:02");
-
+  await fireEvent.input(pick, { target: { value: "cam" } });
+  expect(listed()).toEqual(["Автоматически", "Camera 198.51.100.5 02:00:00:00:00:03"]);
   // A MAC matches without separators too.
-  await fireEvent.input(search, { target: { value: "020000000004" } });
-  expect(names()).toContain("02:00:00:00:00:04 (203.0.113.7)");
+  await fireEvent.input(pick, { target: { value: "020000000004" } });
+  expect(listed()).toEqual(["Автоматически", "02:00:00:00:00:04 203.0.113.7"]);
+  await fireEvent.input(pick, { target: { value: "nothing-here" } });
+  expect(screen.getByText("Нет устройств с «nothing-here»")).toBeTruthy();
+  await fireEvent.input(pick, { target: { value: "" } });
+  expect(listed()).toEqual(all);
 
-  await fireEvent.input(search, { target: { value: "" } });
-  expect(names()).toEqual(all);
+  // Escape drops the search and keeps the choice.
+  await fireEvent.input(pick, { target: { value: "cam" } });
+  await fireEvent.keyDown(pick, { key: "Escape" });
+  expect(pick.value).toBe("Laptop (192.0.2.22)");
+  await fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+  expect(api.saveRouterSettings).toHaveBeenCalledWith({ self_device: "02:00:00:00:00:02" });
+
+  // Enter takes the first match, not «Automatic»; arrows move from there.
+  await fireEvent.input(pick, { target: { value: "p" } });
+  expect(listed().slice(1).map((o) => o.split(" ")[0])).toEqual(["Pixel", "Laptop", "Printer"]);
+  await fireEvent.keyDown(pick, { key: "ArrowDown" });
+  await fireEvent.keyDown(pick, { key: "Enter" });
+  expect(pick.value).toBe("Laptop (192.0.2.22)");
+  await fireEvent.input(pick, { target: { value: "pixel" } });
+  await fireEvent.keyDown(pick, { key: "Enter" });
+  expect(pick.value).toBe("Pixel (192.0.2.21)");
+  expect(screen.queryByRole("listbox")).toBeNull();
 });
 
 test("router_device_detected_hint", async () => {
@@ -291,15 +326,15 @@ test("router_device_detected_hint", async () => {
     detected: { mac: "02:00:00:00:00:01", name: "UniFork host", ip: "192.0.2.7" },
   });
   await open(api);
-  const pick = (await screen.findByLabelText("Устройство в списке клиентов")) as HTMLSelectElement;
+  const pick = await picker();
   // Nothing saved: "Automatic" is the default and the hint names the device.
-  expect(pick.value).toBe("");
+  expect(pick.value).toBe("Автоматически");
   expect(screen.getByText("Определено: UniFork host (192.0.2.7)")).toBeTruthy();
 
   // A manual choice hides the hint; going back shows it again.
-  await fireEvent.change(pick, { target: { value: "02:00:00:00:00:01" } });
+  await pickDevice("02:00:00:00:00:01");
   expect(screen.queryByText(/Определено/)).toBeNull();
-  await fireEvent.change(pick, { target: { value: "" } });
+  await pickDevice("");
   expect(screen.getByText("Определено: UniFork host (192.0.2.7)")).toBeTruthy();
 
   // Saving reloads the settings and with them the detection.
@@ -315,8 +350,8 @@ test("router_device_detected_hint", async () => {
 
 test("router_device_saved_is_shown", async () => {
   const api = await open();
-  const pick = (await screen.findByLabelText("Устройство в списке клиентов")) as HTMLSelectElement;
-  await fireEvent.change(pick, { target: { value: "02:00:00:00:00:01" } });
+  const pick = await picker();
+  await pickDevice("02:00:00:00:00:01");
   await fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
   await vi.waitFor(() => expect(toasts.map((x) => x.text)).toEqual(["Сохранено"]));
   expect(api.saveRouterSettings).toHaveBeenCalledOnce();
@@ -341,12 +376,12 @@ test("late_router_settings_do_not_override_choice", async () => {
   let answer!: (s: RouterSettings) => void;
   api.getRouterSettings.mockImplementationOnce(() => new Promise((r) => (answer = r)));
   await open(api);
-  const pick = (await screen.findByLabelText("Устройство в списке клиентов")) as HTMLSelectElement;
-  await fireEvent.change(pick, { target: { value: "02:00:00:00:00:01" } });
+  const pick = await picker();
+  await pickDevice("02:00:00:00:00:01");
   answer({ self_device: "02:00:00:00:00:02", detected: null });
   await vi.waitFor(() => expect(api.routerInfo).toHaveBeenCalled());
   await Promise.resolve();
-  expect(pick.value).toBe("02:00:00:00:00:01");
+  expect(pick.value).toBe("Pixel (192.0.2.21)");
 });
 
 test("router_settings_load_error_is_shown", async () => {
@@ -370,11 +405,11 @@ test("router_device_saved_is_not_shown_for_a_changed_choice", async () => {
   let done!: () => void;
   api.saveRouterSettings.mockImplementationOnce(() => new Promise((r) => (done = () => r({ self_device: null, detected: null }))));
   await open(api);
-  const pick = (await screen.findByLabelText("Устройство в списке клиентов")) as HTMLSelectElement;
-  await fireEvent.change(pick, { target: { value: "02:00:00:00:00:01" } });
+  const pick = await picker();
+  await pickDevice("02:00:00:00:00:01");
   const save = screen.getByRole("button", { name: "Сохранить" }) as HTMLButtonElement;
   await fireEvent.click(save);
-  await fireEvent.change(pick, { target: { value: "02:00:00:00:00:02" } });
+  await pickDevice("02:00:00:00:00:02");
   done();
   await vi.waitFor(() => expect(save.getAttribute("aria-busy")).toBe("false"));
   expect(toasts).toHaveLength(0);
@@ -385,12 +420,12 @@ test("guard_is_clean_after_load_and_after_a_save", async () => {
     guard.dirty = false;
     const api = fakeApi();
     const { unmount } = render(SettingsScreen, { api, clients: model().clients, section });
-    if (section === "router") await screen.findByLabelText("Устройство в списке клиентов");
+    if (section === "router") await picker();
     else await screen.findByRole("button", { name: "Сохранить" });
     await vi.waitFor(() => expect(guard.dirty).toBe(false));
     // Change something, then save it.
     if (section === "router") {
-      await fireEvent.change(screen.getByLabelText("Устройство в списке клиентов"), { target: { value: "02:00:00:00:00:01" } });
+      await pickDevice("02:00:00:00:00:01");
     } else if (section === "dns") {
       await fireEvent.input(screen.getByLabelText("Резолверы по умолчанию"), { target: { value: "192.0.2.77" } });
     } else {

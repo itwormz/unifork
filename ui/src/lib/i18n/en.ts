@@ -578,6 +578,8 @@ export const en: Record<keyof typeof ru, string> = {
   "router.selfDevice.detectedNoName": "Detected: {mac}",
   "router.selfDevice.notDetected": "Could not detect — choose manually",
   "router.selfDevice.hint": "Needed to check the public IP.",
+  "router.selfDevice.search": "Name, IP or MAC",
+  "router.selfDevice.none": "No devices match «{q}»",
   "dns.resolvers": "Default resolvers",
   "dns.resolversHint": "One IP per line. Empty: DNS from DHCP.",
   "dns.domain": "Domain to check",
