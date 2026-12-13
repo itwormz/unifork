@@ -282,13 +282,18 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
     pub async fn note_overlaps(&self, now: Timestamp, state: &RouterState) {
         // A write since `state` was read, a failover switch say, may have
         // moved a rule's exit: the next look judges, against the same baseline.
-        if self.write_count() != self.watch().read_at_write {
+        // The lock keeps a write from finishing until the overlaps are noted.
+        let read_at = self.watch().read_at_write;
+        let guard = self.lock_write().await;
+        if self.write_count() != read_at {
+            guard.release_unwritten();
             return;
         }
         let model = match self.store.read(EffectiveModel::load).await {
             Ok(model) => model,
             Err(error) => {
                 eprintln!("overlaps: {error}");
+                guard.release_unwritten();
                 return;
             }
         };
@@ -341,6 +346,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 watch.overlaps.get_or_insert_default().insert((o.a, o.b));
             }
         }
+        guard.release_unwritten();
     }
 }
 
@@ -872,6 +878,34 @@ mod tests {
             let fresh = core.observe(30).await.unwrap();
             core.note_overlaps(30, &fresh).await;
             assert_eq!(overlap_events(&core).await.len(), 1, "still news");
+        }
+
+        #[tokio::test]
+        async fn a_write_that_ends_while_the_overlaps_are_read_journals_none() {
+            let core = Service::new(
+                FakeDriver::new(state()),
+                FakeFetcher::new(),
+                Store::open_memory(),
+            );
+            let lan = Members::some([NetworkId("lan".into())], []).unwrap();
+            let mac = Members::some([], [Mac::parse(MAC).unwrap()]).unwrap();
+            let first = destination(1, DestinationKind::Domains, 0, "wg");
+            applied(&core, first, lan, video()).await;
+            let seen = core.observe(10).await.unwrap();
+            core.note_overlaps(10, &seen).await;
+            let second = destination(2, DestinationKind::Domains, 0, "wan");
+            applied(&core, second, mac, video()).await;
+            let stale = core.observe(20).await.unwrap();
+            // A failover switch, say, under way as the overlaps are noted.
+            let switch = async {
+                let guard = core.lock_write().await;
+                tokio::task::yield_now().await;
+                drop(guard);
+            };
+
+            tokio::join!(switch, core.note_overlaps(20, &stale));
+
+            assert_eq!(overlap_events(&core).await, []);
         }
 
         #[tokio::test]
