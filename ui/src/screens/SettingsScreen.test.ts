@@ -323,6 +323,16 @@ test("router_device_typing_filters_but_only_a_pick_changes_the_choice", async ()
   await fireEvent.input(pick, { target: { value: "pixel" } });
   await fireEvent.keyDown(pick, { key: "Enter", isComposing: true });
   expect(pick.value).toBe("pixel");
+  // Older Safari: the confirming Enter comes as keyCode 229, not composing.
+  await fireEvent.keyDown(pick, { key: "Enter", keyCode: 229 });
+  expect(pick.value).toBe("pixel");
+  // An Escape that cancels the composition leaves the layers around alone.
+  const around = vi.fn();
+  window.addEventListener("keydown", around);
+  await fireEvent.keyDown(pick, { key: "Escape", isComposing: true });
+  window.removeEventListener("keydown", around);
+  expect(around).not.toHaveBeenCalled();
+  expect(screen.getByRole("listbox")).toBeTruthy();
   await fireEvent.keyDown(pick, { key: "Enter" });
   expect(pick.value).toBe("Pixel (192.0.2.21)");
   expect(screen.queryByRole("listbox")).toBeNull();

@@ -66,8 +66,13 @@
   }
   function keydown(e: KeyboardEvent) {
     // A key of an IME composition, the Enter that confirms it among them,
-    // belongs to the composed text.
-    if (e.isComposing) return;
+    // belongs to the composed text. Older Safari sends that Enter with
+    // keyCode 229 and isComposing off. An Escape that cancels a composition
+    // closes no layer around the field either.
+    if (e.isComposing || e.keyCode === 229) {
+      if (e.key === "Escape") e.stopPropagation();
+      return;
+    }
     // Typing into the closed field starts a search instead of adding to the
     // shown choice: the character replaces the whole text.
     if (!open && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
