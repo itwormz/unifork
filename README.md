@@ -33,9 +33,11 @@ UniFork shows on one map which devices go to which destinations and through whic
 - 🌐 **Domains and lists without UniFi DNS.** UniFork resolves domains with the resolvers you choose and downloads address lists by HTTPS link. Addresses follow DNS record lifetimes, sharp changes are held for review, and every version can be rolled back.
 - 🔐 **VPN exits.** WireGuard and OpenVPN clients, failover across several exits in your order, Kill Switch, and a public IP check of each exit.
 - 📝 **Changes under review.** Edits stay drafts until **Apply**. The apply plan lists every router change and stops if someone changed the same rules in UniFi.
+- 🔁 **Changes made in UniFi.** Rules edited, deleted or added in UniFi are taken into UniFork. If someone edits by hand the addresses UniFork tracks, UniFork asks whether to keep them or write the tracked ones back.
+- ⚠️ **Overlap warnings.** When two destinations send the same devices to the same addresses through different exits, the map and the apply plan say so.
 - 💾 **Backups.** Scheduled backups and backups before Apply, updates and restore. Settings export and import between installations.
 - 🔄 **Updates.** Notices about new releases. A systemd installation can update itself after checking the release signature.
-- 🌍 English and Russian, light and dark themes.
+- 🌍 English and Russian (the browser language by default), light and dark themes.
 
 <details>
 <summary>📸 More screenshots</summary>
@@ -138,6 +140,8 @@ UniFork reads its settings from environment variables: `unifork.env` for Docker,
 | `UNIFORK_TLS_CERT`, `UNIFORK_TLS_KEY` | — | Your own PEM certificate and key instead of the self-signed one. |
 | `UNIFORK_CONTROLLER_CA_FILE` | — | PEM CA that signed the gateway certificate, instead of the fingerprint. |
 | `UNIFORK_DATA_DIR` | `/var/lib/unifork` | Database, backups, session key and certificate. |
+
+Before 0.0.3 the gateway variables were named `UNIFORK_URL`, `UNIFORK_TOKEN` and `UNIFORK_CA_FILE`. The old names still work and log a warning.
 
 ## 🔒 Security
 
