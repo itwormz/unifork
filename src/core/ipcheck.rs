@@ -306,6 +306,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                     eprintln!("ip check: request failed: {error}");
                     // A network error is no sign the rule is not in force
                     // (that is a timeout), but it is worth another try.
+                    lingered = 0;
                     outcome = match error {
                         FetchError::Timeout => Err(IpCheckError::Timeout),
                         FetchError::Network(_) => Err(IpCheckError::Failed),
@@ -316,6 +317,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             };
             match serde_json::from_str::<Answer>(&body) {
                 Ok(answer) if wan.contains(&answer.ip) => {
+                    lingered = 0;
                     eprintln!(
                         "ip check: attempt {}: answered through the WAN",
                         attempt + 1
@@ -902,6 +904,43 @@ mod tests {
             .unwrap();
         assert_eq!(second.ip.to_string(), "203.0.113.9");
         assert_eq!(calls.load(Ordering::SeqCst), LINGERING_ANSWERS);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_previous_address_counts_only_in_a_row() {
+        let driver = FakeDriver::new(RouterState {
+            networks: Vec::new(),
+            clients: Vec::new(),
+            exits: vec![
+                exit(WAN, ExitKind::Wan, &[WAN_IP]),
+                exit(VPN, ExitKind::WireGuard, &[]),
+                exit("vpn2", ExitKind::WireGuard, &[]),
+            ],
+            rules: Vec::new(),
+        });
+        let fetcher = FakeFetcher::new();
+        fetcher.set_lookup("ifconfig.co", Ok((vec!["8.8.8.8".parse().unwrap()], 60)));
+        let service = Service::new(driver, fetcher, Store::open_memory());
+        with_device(&service).await;
+        answer(&service, || Ok(ANSWER.into()));
+        service.check_exit_ip(&vpn(), T0).await.unwrap();
+
+        // The old address four times, but never twice in a row.
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        service.fetcher().on_pinned(move |_, _| {
+            let ip = match counter.fetch_add(1, Ordering::SeqCst) {
+                7 => "198.51.100.20",
+                n if n % 2 == 0 => "203.0.113.9",
+                _ => WAN_IP,
+            };
+            Ok(format!(r#"{{"ip":"{ip}"}}"#))
+        });
+        let second = service
+            .check_exit_ip(&ExitId("vpn2".into()), T0)
+            .await
+            .unwrap();
+        assert_eq!(second.ip.to_string(), "198.51.100.20");
     }
 
     #[tokio::test(start_paused = true)]
