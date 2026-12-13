@@ -7,9 +7,10 @@ use std::{
 
 use hickory_resolver::{
     TokioResolver,
-    config::{ConnectionConfig, NameServerConfig, ResolverConfig, ServerOrderingStrategy},
+    config::{ConnectionConfig, NameServerConfig, ResolverConfig},
     net::{DnsError, NetError, NoRecords, runtime::TokioRuntimeProvider},
     proto::op::ResponseCode,
+    system_conf::read_system_conf,
 };
 use reqwest::{Client, StatusCode, Url, header::LOCATION};
 
@@ -37,21 +38,17 @@ impl NetFetcher {
 
 impl Fetcher for NetFetcher {
     async fn resolve(&self, domains: &[String], servers: &[IpAddr]) -> Vec<Lookup> {
-        let resolver = match build_resolver(servers) {
-            Ok(resolver) => resolver,
-            Err(error) => {
-                return domains
-                    .iter()
-                    .map(|domain| Lookup {
-                        domain: domain.clone(),
-                        result: Err(error.clone()),
-                    })
-                    .collect();
-            }
+        let configs = match name_servers(servers) {
+            Ok(configs) => configs,
+            Err(error) => return failed(domains, &error),
+        };
+        let mut resolvers = match resolvers(configs, DNS_TIMEOUT) {
+            Ok(resolvers) => resolvers,
+            Err(error) => return failed(domains, &error),
         };
         let mut lookups = Vec::with_capacity(domains.len());
         for domain in domains {
-            let result = lookup_domain(&resolver, domain).await;
+            let result = lookup_domain(&mut resolvers, domain).await;
             lookups.push(Lookup {
                 domain: domain.clone(),
                 result,
@@ -73,29 +70,60 @@ impl Fetcher for NetFetcher {
     }
 }
 
-fn build_resolver(servers: &[IpAddr]) -> Result<TokioResolver, FetchError> {
-    let mut builder = if servers.is_empty() {
-        TokioResolver::builder_tokio()
-            .map_err(|_| FetchError::Network("the system DNS is not configured".into()))?
+fn failed(domains: &[String], error: &FetchError) -> Vec<Lookup> {
+    domains
+        .iter()
+        .map(|domain| Lookup {
+            domain: domain.clone(),
+            result: Err(error.clone()),
+        })
+        .collect()
+}
+
+/// `servers` over UDP and TCP, or the system's name servers when it is empty.
+fn name_servers(servers: &[IpAddr]) -> Result<Vec<NameServerConfig>, FetchError> {
+    let configs = if servers.is_empty() {
+        let (config, _) = read_system_conf()
+            .map_err(|_| FetchError::Network("the system DNS is not configured".into()))?;
+        config.name_servers().to_vec()
     } else {
-        let servers = servers
+        servers
             .iter()
             .map(|address| {
                 let connections = vec![ConnectionConfig::udp(), ConnectionConfig::tcp()];
                 NameServerConfig::new(*address, true, connections)
             })
-            .collect();
-        let config = ResolverConfig::from_name_servers(servers);
-        TokioResolver::builder_with_config(config, TokioRuntimeProvider::default())
+            .collect()
     };
-    let options = builder.options_mut();
-    options.num_concurrent_reqs = 1;
-    options.server_ordering_strategy = ServerOrderingStrategy::UserProvidedOrder;
-    options.timeout = DNS_TIMEOUT;
-    options.try_tcp_on_error = true;
-    builder
-        .build()
-        .map_err(|_| FetchError::Network("the DNS resolver could not start".into()))
+    if configs.is_empty() {
+        return Err(FetchError::Network(
+            "the system DNS is not configured".into(),
+        ));
+    }
+    Ok(configs)
+}
+
+/// One resolver per name server, asked in turn. Hickory gives the servers of
+/// one resolver a single `timeout` together, and a UDP query to one of them
+/// waits as long: a silent first server would leave the next one unasked.
+fn resolvers(
+    configs: Vec<NameServerConfig>,
+    timeout: Duration,
+) -> Result<Vec<TokioResolver>, FetchError> {
+    configs
+        .into_iter()
+        .map(|config| {
+            let config = ResolverConfig::from_name_servers(vec![config]);
+            let mut builder =
+                TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
+            let options = builder.options_mut();
+            options.timeout = timeout;
+            options.try_tcp_on_error = true;
+            builder
+                .build()
+                .map_err(|_| FetchError::Network("the DNS resolver could not start".into()))
+        })
+        .collect()
 }
 
 fn valid_domain(domain: &str) -> bool {
@@ -112,8 +140,10 @@ fn valid_domain(domain: &str) -> bool {
         })
 }
 
+/// Asks the name servers in turn until one answers. Servers that did not go
+/// last for the names after, in the order they had.
 async fn lookup_domain(
-    resolver: &TokioResolver,
+    resolvers: &mut [TokioResolver],
     domain: &str,
 ) -> Result<(Vec<IpAddr>, u32), FetchError> {
     let name = domain.trim_end_matches('.');
@@ -121,7 +151,30 @@ async fn lookup_domain(
         return Err(FetchError::Refused(format!("invalid name: {domain}")));
     }
     let fqdn = format!("{name}.");
-    let (ipv4, ipv6) = tokio::join!(resolver.ipv4_lookup(&fqdn), resolver.ipv6_lookup(&fqdn));
+    let mut last = NetError::NoConnections;
+    for (tried, resolver) in resolvers.iter().enumerate() {
+        match lookup_on(resolver, &fqdn).await {
+            Err(error) if unanswered(&error) => last = error,
+            result => {
+                resolvers.rotate_left(tried);
+                return result.map_err(|error| dns_error(&error));
+            }
+        }
+    }
+    Err(dns_error(&last))
+}
+
+/// The server gave no answer that tells about the name: another one may.
+fn unanswered(error: &NetError) -> bool {
+    error.is_transport_error()
+        || matches!(
+            error,
+            NetError::Timeout | NetError::Dns(DnsError::ResponseCode(ResponseCode::ServFail))
+        )
+}
+
+async fn lookup_on(resolver: &TokioResolver, fqdn: &str) -> Result<(Vec<IpAddr>, u32), NetError> {
+    let (ipv4, ipv6) = tokio::join!(resolver.ipv4_lookup(fqdn), resolver.ipv6_lookup(fqdn));
     let mut addresses = Vec::new();
     let mut ttl: Option<u64> = None;
     let mut note = |valid_until: Instant| {
@@ -136,7 +189,7 @@ async fn lookup_domain(
             addresses.extend(lookup.answers().iter().filter_map(|r| r.data.ip_addr()));
         }
         Err(error) if no_address_records(&error) => {}
-        Err(error) => return Err(dns_error(&error)),
+        Err(error) => return Err(error),
     }
     match ipv6 {
         Ok(lookup) => {
@@ -144,7 +197,7 @@ async fn lookup_domain(
             addresses.extend(lookup.answers().iter().filter_map(|r| r.data.ip_addr()));
         }
         Err(error) if no_address_records(&error) => {}
-        Err(error) => return Err(dns_error(&error)),
+        Err(error) => return Err(error),
     }
     let ttl = ttl.map_or(NO_RECORDS_TTL, |seconds| {
         u32::try_from(seconds).unwrap_or(u32::MAX)
@@ -344,7 +397,91 @@ pub fn public_address(address: IpAddr) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    use hickory_resolver::proto::{
+        op::Message,
+        rr::{RData, Record, RecordType, rdata::A},
+    };
+    use tokio::net::UdpSocket;
+
     use super::*;
+
+    fn udp_server(address: SocketAddr) -> NameServerConfig {
+        let mut udp = ConnectionConfig::udp();
+        udp.port = address.port();
+        NameServerConfig::new(address.ip(), true, vec![udp])
+    }
+
+    /// A name server on a local port that answers every A query with `ip`
+    /// and any other with no records.
+    async fn answering(ip: Ipv4Addr) -> NameServerConfig {
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let config = udp_server(socket.local_addr().unwrap());
+        tokio::spawn(async move {
+            let mut buffer = [0; 512];
+            loop {
+                let (len, from) = socket.recv_from(&mut buffer).await.unwrap();
+                let query = Message::from_vec(&buffer[..len]).unwrap();
+                let mut response = query.clone().into_response();
+                response.metadata.recursion_available = true;
+                for asked in query
+                    .queries
+                    .iter()
+                    .filter(|q| q.query_type() == RecordType::A)
+                {
+                    let record = Record::from_rdata(asked.name().clone(), 300, RData::A(A(ip)));
+                    response.add_answer(record);
+                }
+                let bytes = response.to_vec().unwrap();
+                socket.send_to(&bytes, from).await.unwrap();
+            }
+        });
+        config
+    }
+
+    /// A name server on a local port that never answers; counts the queries.
+    async fn silent() -> (NameServerConfig, Arc<AtomicUsize>) {
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let config = udp_server(socket.local_addr().unwrap());
+        let queries = Arc::new(AtomicUsize::new(0));
+        let counter = queries.clone();
+        tokio::spawn(async move {
+            let mut buffer = [0; 512];
+            while socket.recv_from(&mut buffer).await.is_ok() {
+                counter.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+        (config, queries)
+    }
+
+    #[tokio::test]
+    async fn a_silent_first_name_server_leaves_the_next_one_asked_and_goes_last() {
+        let (silent, queries) = silent().await;
+        let answering = answering(Ipv4Addr::new(192, 0, 2, 1)).await;
+        let timeout = Duration::from_millis(200);
+        let mut resolvers = resolvers(vec![silent, answering], timeout).unwrap();
+
+        let (addresses, _) = lookup_domain(&mut resolvers, "a.example.com")
+            .await
+            .unwrap();
+
+        assert_eq!(addresses, [IpAddr::from([192, 0, 2, 1])]);
+        let asked = queries.load(Ordering::SeqCst);
+        assert!(asked > 0, "the first server was asked first");
+        let (addresses, _) = lookup_domain(&mut resolvers, "b.example.com")
+            .await
+            .unwrap();
+        assert_eq!(addresses, [IpAddr::from([192, 0, 2, 1])]);
+        assert_eq!(
+            queries.load(Ordering::SeqCst),
+            asked,
+            "the silent one went last"
+        );
+    }
 
     #[test]
     fn list_url_rules() {
