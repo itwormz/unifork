@@ -148,6 +148,17 @@ impl fmt::Display for DriverError {
 
 impl std::error::Error for DriverError {}
 
+impl DriverError {
+    /// The router says the change was not made: refused, raced or not
+    /// writable. Any other error may hide a change that went through.
+    pub fn left_router_unchanged(&self) -> bool {
+        matches!(
+            self,
+            DriverError::Rejected(_) | DriverError::Conflict | DriverError::Unsupported(_)
+        )
+    }
+}
+
 /// A VPN client profile to create on the router. The configuration and the
 /// credentials pass through: `Debug` shows only the kind and the name.
 pub enum NewVpn {

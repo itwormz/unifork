@@ -102,6 +102,13 @@ struct Answer {
     asn_org: Option<String>,
 }
 
+/// What deleting the check rules did.
+struct Removal {
+    all_gone: bool,
+    /// Every deletion that failed was refused, and none went through.
+    router_unchanged: bool,
+}
+
 fn is_check(rule: &RouterRule) -> bool {
     rule.name == CHECK_RULE
 }
@@ -337,7 +344,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
     /// rule; a rule left behind is journaled and left to the sweep.
     async fn remove_check_rules_fresh(&self, id: &ExitId, now: Timestamp) {
         let removed = match self.driver.read_state().await {
-            Ok(state) => self.remove_check_rules(&state).await,
+            Ok(state) => self.remove_check_rules(&state).await.all_gone,
             Err(error) => {
                 eprintln!("ip check: router not read: {error}");
                 false
@@ -358,18 +365,25 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         }
     }
 
-    /// Deletes the check rules of `state`; whether all went.
-    async fn remove_check_rules(&self, state: &RouterState) -> bool {
-        let mut removed = true;
+    /// Deletes the check rules of `state`.
+    async fn remove_check_rules(&self, state: &RouterState) -> Removal {
+        let mut removal = Removal {
+            all_gone: true,
+            router_unchanged: true,
+        };
         for rule in state.rules.iter().filter(|r| is_check(r)) {
             let Some(rule_id) = &rule.id else { continue };
-            if let Err(error) = self.driver.delete_rule(rule_id, &rule.revision).await {
-                eprintln!("ip check: rule {} not deleted: {error}", rule_id.0);
-                removed = false;
+            match self.driver.delete_rule(rule_id, &rule.revision).await {
+                Ok(()) => removal.router_unchanged = false,
+                Err(error) => {
+                    eprintln!("ip check: rule {} not deleted: {error}", rule_id.0);
+                    removal.all_gone = false;
+                    removal.router_unchanged &= error.left_router_unchanged();
+                }
             }
         }
         self.refresh();
-        removed
+        removal
     }
 
     /// Deletes check rules left on the router (F8), under the write lock so a
@@ -378,8 +392,11 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         if !state.rules.iter().any(is_check) {
             return;
         }
-        let _guard = self.lock_write().await;
-        self.remove_check_rules(state).await;
+        let guard = self.lock_write().await;
+        if self.remove_check_rules(state).await.router_unchanged {
+            // Every deletion was refused: the look at the router stays valid.
+            guard.release_unwritten();
+        }
     }
 
     /// Runs the one check after a VPN import (F9) for exits that are now
@@ -963,6 +980,34 @@ mod tests {
         let rules = service.driver().state().rules;
         let names: Vec<_> = rules.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["Работа"]);
+    }
+
+    #[tokio::test]
+    async fn a_refused_sweep_leaves_the_router_look_valid_an_unsure_one_does_not() {
+        for (error, wrote) in [
+            (DriverError::Rejected("no".into()), false),
+            (DriverError::Conflict, false),
+            (DriverError::Unavailable("timeout".into()), true),
+            (DriverError::Unverified("read-back".into()), true),
+        ] {
+            let service = service_with(vec![rule("left", CHECK_RULE)]);
+            service.driver().fail_next(FakeOp::Delete, error.clone());
+            let state = service.observe(T0).await.unwrap();
+            let before = service.write_count();
+
+            service.sweep_checks(&state).await;
+
+            assert_eq!(service.write_count() != before, wrote, "{error}");
+        }
+        let service = service_with(vec![rule("left", CHECK_RULE)]);
+        let state = service.observe(T0).await.unwrap();
+        let before = service.write_count();
+        service.sweep_checks(&state).await;
+        assert_ne!(
+            service.write_count(),
+            before,
+            "a deletion that went through"
+        );
     }
 
     #[tokio::test(start_paused = true)]

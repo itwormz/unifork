@@ -10,7 +10,7 @@ use super::{
     plan::{self, DestinationEntry, EffectiveModel},
 };
 use crate::{
-    driver::{Capabilities, DriverError, ExitStatus, RouterDriver, RouterState},
+    driver::{Capabilities, ExitStatus, RouterDriver, RouterState},
     fetch::Fetcher,
     model::{DestinationId, ExitId, Level, Timestamp},
 };
@@ -77,15 +77,6 @@ fn eligible(entry: &DestinationEntry) -> bool {
         .applied
         .as_ref()
         .is_some_and(|d| d.exits.len() >= 2 && d.enabled && d.read_only.is_none())
-}
-
-/// The driver says the change was not made: refused, raced or not writable.
-/// Otherwise it may have gone through.
-fn wrote_nothing(error: &DriverError) -> bool {
-    matches!(
-        error,
-        DriverError::Rejected(_) | DriverError::Conflict | DriverError::Unsupported(_)
-    )
 }
 
 impl<D: RouterDriver, F: Fetcher> Service<D, F> {
@@ -283,7 +274,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             )
             .await;
             // A refusal leaves the router as it was read: the look stays valid.
-            return !wrote_nothing(&error);
+            return !error.left_router_unchanged();
         }
         let active = to.clone();
         let saved = self
@@ -314,7 +305,7 @@ mod tests {
     use super::*;
     use crate::{
         driver::{
-            ExitKind, ExitStatus, RouterExit, RouterNetwork, RouterRule, RuleTarget,
+            DriverError, ExitKind, ExitStatus, RouterExit, RouterNetwork, RouterRule, RuleTarget,
             fake::{FakeDriver, FakeOp},
         },
         fetch::fake::FakeFetcher,
