@@ -431,13 +431,34 @@ fn keep_draft(
             .collect::<BTreeSet<_>>()
     };
     let draft_addresses = if values(&entry.addresses) == values(&entry.applied_addresses) {
-        applied_addresses.to_vec()
+        // The list itself follows the router; comments the draft wrote stay.
+        applied_addresses
+            .iter()
+            .map(|e| AddressEntry {
+                comment: drafted_comment(entry, &e.value).unwrap_or_else(|| e.comment.clone()),
+                ..e.clone()
+            })
+            .collect()
     } else {
         entry.addresses.clone()
     };
-    let gone = merged == *new && values(&draft_addresses) == values(applied_addresses);
+    let noted = |list: &[AddressEntry]| {
+        list.iter()
+            .map(|e| (e.value.clone(), e.comment.clone()))
+            .collect::<BTreeSet<_>>()
+    };
+    let gone = merged == *new && noted(&draft_addresses) == noted(applied_addresses);
     repo.save_destination_draft(Some(new.id), merged, draft_addresses)?;
     Ok(gone)
+}
+
+/// The comment the draft gave `value`, when it differs from the applied one.
+fn drafted_comment(entry: &DestinationEntry, value: &AddressValue) -> Option<String> {
+    let drafted = entry.addresses.iter().find(|e| e.value == *value)?;
+    let applied = entry.applied_addresses.iter().find(|e| e.value == *value);
+    applied
+        .is_none_or(|a| a.comment != drafted.comment)
+        .then(|| drafted.comment.clone())
 }
 
 /// `draft` with every field it left as `old` taken from `new`. The kind, its
@@ -795,7 +816,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use super::*;
     use crate::{
@@ -977,6 +998,49 @@ mod tests {
         };
         assert!(!draft.enabled, "the draft's own change");
         assert!(draft.kill_switch, "the router's change");
+    }
+
+    #[tokio::test]
+    async fn a_drafted_comment_outlives_a_router_change_of_the_list() {
+        let service = service();
+        let d = fixed(&service).await;
+        service
+            .store()
+            .write(move |repo| {
+                let destination = repo
+                    .destinations()?
+                    .into_iter()
+                    .find_map(|s| s.applied.filter(|x| x.id == d))
+                    .unwrap();
+                let mut addresses = manual(&["192.0.2.10"]);
+                addresses[0].comment = "office".into();
+                repo.save_destination_draft(Some(d), destination, addresses)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let rule = rule_id(&service, d).await;
+        service.driver().external_edit(&rule, |r| {
+            r.target = RuleTarget::Addresses {
+                values: vec![value("192.0.2.10"), value("198.51.100.1")],
+                ports: Ports::default(),
+            };
+        });
+
+        look(&service, NOW).await;
+
+        let model = model(&service).await;
+        let entry = &model.destinations[&d];
+        assert!(entry.stored.draft.is_some(), "the comment is still a draft");
+        let drafted: BTreeMap<_, _> = entry
+            .addresses
+            .iter()
+            .map(|e| (e.value.clone(), e.comment.as_str()))
+            .collect();
+        assert_eq!(
+            drafted,
+            BTreeMap::from([(value("192.0.2.10"), "office"), (value("198.51.100.1"), "")])
+        );
     }
 
     #[tokio::test]
