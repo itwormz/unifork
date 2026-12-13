@@ -15,7 +15,7 @@ use serde::Serialize;
 use super::{
     Service,
     events::{self, kind},
-    plan::{DestinationEntry, EffectiveModel, desired_exit},
+    plan::{DestinationEntry, EffectiveModel, desired_exit, hand_edit},
 };
 use crate::{
     driver::{RouterClient, RouterDriver, RouterRule, RouterState, RuleTarget},
@@ -175,13 +175,19 @@ pub fn of_effective(model: &EffectiveModel, state: &RouterState) -> Vec<Overlap>
             let exit = desired_exit(destination, live, state);
             let sources = members_of(destination, &groups);
             let (addresses, resolved) = (&entry.addresses, entry.resolved.as_ref());
-            Side::of(
+            let mut side = Side::of(
                 Cow::Borrowed(destination),
                 sources,
                 addresses,
                 resolved,
                 exit,
-            )
+            )?;
+            // Apply leaves a hand-edited list alone until the user's choice:
+            // the router's list stands.
+            if let Some((values, ..)) = live.and_then(|live| hand_edit(entry, live)) {
+                side.addresses = held(values, &side.addresses);
+            }
+            Some(side)
         })
         .collect();
     find(&sides, &state.clients)
@@ -1103,6 +1109,34 @@ mod tests {
                 assert_eq!(overlaps.len(), 1);
                 assert_eq!(overlaps[0].domains, ["video.example.com"]);
             }
+        }
+
+        #[test]
+        fn the_preview_keeps_a_hand_edited_list_until_the_choice() {
+            let mut tracked = destination(1, DestinationKind::Domains, 1, "wg");
+            tracked.domains = vec!["video.example.com".into()];
+            let mut edited = entry(tracked, &["203.0.113.5"], Some("r1"));
+            let applied = edited.stored.applied.as_ref().unwrap();
+            let hash = crate::core::source::SourceConfig::of(applied)
+                .unwrap()
+                .hash();
+            for version in [&mut edited.synced, &mut edited.applied_resolved] {
+                version.as_mut().unwrap().config_hash = hash.clone();
+            }
+            let model = model_of(vec![
+                edited,
+                entry(
+                    destination(2, DestinationKind::Domains, 2, "wan"),
+                    &["203.0.113.1"],
+                    Some("r2"),
+                ),
+            ]);
+            // r1's list was edited by hand to the address r2 holds.
+            let on_router = state(vec![
+                holding("r1", "wg", lan(), "203.0.113.1"),
+                holding("r2", "wan", mac(), "203.0.113.1"),
+            ]);
+            assert_eq!(of_effective(&model, &on_router).len(), 1);
         }
 
         #[test]
