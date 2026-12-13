@@ -109,6 +109,8 @@ jobs:
     needs: [metadata, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.manifest.outputs.digest }}
     permissions:
       packages: write
       id-token: write
@@ -144,3 +146,30 @@ jobs:
           subject-digest: ${{ steps.manifest.outputs.digest }}
           push-to-registry: true
           create-storage-record: false
+
+  dockerhub:
+    name: Copy release image to Docker Hub
+    # Dev images stay on GHCR. The release environment admits only v* tags
+    # and holds the Docker Hub token, so no other job or ref can read it.
+    if: inputs.version != ''
+    needs: [metadata, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions: {}
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Copy the attested image index
+        env:
+          HUB: docker.io/${{ vars.DOCKERHUB_USERNAME }}/unifork
+          VERSION: ${{ needs.metadata.outputs.version }}
+          ALIAS: ${{ needs.metadata.outputs.alias }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker buildx imagetools create -t "$HUB:$VERSION" -t "$HUB:$ALIAS" "$IMAGE@$DIGEST"
+          copied=$(docker buildx imagetools inspect "$HUB:$VERSION" --format '{{.Manifest.Digest}}')
+          [[ "$copied" == "$DIGEST" ]]

@@ -12,6 +12,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - UniFork follows rule changes made outside it, by hand or from another UniFork: an edited rule is adopted (a draft keeps only its own changes), a deleted rule turns its destination off, and a new rule is imported. Each change is written to the journal once.
 - A hand edit of addresses that UniFork tracks from domains or a list waits for your choice: keep the router's addresses as a fixed list, or write the tracked ones back. Until then the router's list stands. The map marks the destination, and the top bar counts open decisions.
 - Overlap warnings: when two destinations send the same devices to the same addresses through different exits, the map marks both, the overview shows which rule likely wins, and the plan warns before applying. UniFi does not document which rule wins, so the forecast says "likely". Each new overlap of applied rules is written to the journal once.
+- Release images are also published on Docker Hub as `itwormz/unifork`: the same image index as on GHCR, with the same digest and attestation.
 
 ### Changed
 

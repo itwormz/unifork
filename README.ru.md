@@ -100,6 +100,8 @@ volumes:
 
 Обновление: `docker compose pull && docker compose up -d`.
 
+Выпуски есть и на Docker Hub как `itwormz/unifork` — тот же подписанный образ, что на GHCR.
+
 ### 🖥️ Proxmox VE
 
 Скоро: LXC-контейнер одной командой через [Proxmox VE Helper-Scripts](https://community-scripts.github.io/ProxmoxVE/).
