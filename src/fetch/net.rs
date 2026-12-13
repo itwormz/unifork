@@ -6,10 +6,10 @@ use std::{
 };
 
 use hickory_resolver::{
-    ResolveError, TokioResolver,
-    config::{NameServerConfig, ResolverConfig, ServerOrderingStrategy},
-    name_server::TokioConnectionProvider,
-    proto::{ProtoErrorKind, op::ResponseCode, xfer::Protocol},
+    TokioResolver,
+    config::{ConnectionConfig, NameServerConfig, ResolverConfig, ServerOrderingStrategy},
+    net::{DnsError, NetError, NoRecords, runtime::TokioRuntimeProvider},
+    proto::op::ResponseCode,
 };
 use reqwest::{Client, StatusCode, Url, header::LOCATION};
 
@@ -78,23 +78,24 @@ fn build_resolver(servers: &[IpAddr]) -> Result<TokioResolver, FetchError> {
         TokioResolver::builder_tokio()
             .map_err(|_| FetchError::Network("the system DNS is not configured".into()))?
     } else {
-        let mut config = ResolverConfig::new();
-        for address in servers {
-            for protocol in [Protocol::Udp, Protocol::Tcp] {
-                config.add_name_server(NameServerConfig::new(
-                    SocketAddr::new(*address, 53),
-                    protocol,
-                ));
-            }
-        }
-        TokioResolver::builder_with_config(config, TokioConnectionProvider::default())
+        let servers = servers
+            .iter()
+            .map(|address| {
+                let connections = vec![ConnectionConfig::udp(), ConnectionConfig::tcp()];
+                NameServerConfig::new(*address, true, connections)
+            })
+            .collect();
+        let config = ResolverConfig::from_name_servers(servers);
+        TokioResolver::builder_with_config(config, TokioRuntimeProvider::default())
     };
     let options = builder.options_mut();
     options.num_concurrent_reqs = 1;
     options.server_ordering_strategy = ServerOrderingStrategy::UserProvidedOrder;
     options.timeout = DNS_TIMEOUT;
     options.try_tcp_on_error = true;
-    Ok(builder.build())
+    builder
+        .build()
+        .map_err(|_| FetchError::Network("the DNS resolver could not start".into()))
 }
 
 fn valid_domain(domain: &str) -> bool {
@@ -132,7 +133,7 @@ async fn lookup_domain(
     match ipv4 {
         Ok(lookup) => {
             note(lookup.valid_until());
-            addresses.extend(lookup.iter().map(|record| IpAddr::V4(record.0)));
+            addresses.extend(lookup.answers().iter().filter_map(|r| r.data.ip_addr()));
         }
         Err(error) if no_address_records(&error) => {}
         Err(error) => return Err(dns_error(&error)),
@@ -140,7 +141,7 @@ async fn lookup_domain(
     match ipv6 {
         Ok(lookup) => {
             note(lookup.valid_until());
-            addresses.extend(lookup.iter().map(|record| IpAddr::V6(record.0)));
+            addresses.extend(lookup.answers().iter().filter_map(|r| r.data.ip_addr()));
         }
         Err(error) if no_address_records(&error) => {}
         Err(error) => return Err(dns_error(&error)),
@@ -151,27 +152,23 @@ async fn lookup_domain(
     Ok((addresses, ttl))
 }
 
-fn dns_error(error: &ResolveError) -> FetchError {
-    if error
-        .proto()
-        .is_some_and(|error| matches!(error.kind(), ProtoErrorKind::Timeout))
-    {
+fn dns_error(error: &NetError) -> FetchError {
+    if matches!(error, NetError::Timeout) {
         FetchError::Timeout
     } else {
         FetchError::Network("DNS query failed".into())
     }
 }
 
-fn no_address_records(error: &ResolveError) -> bool {
-    error.proto().is_some_and(|error| {
-        matches!(
-            error.kind(),
-            ProtoErrorKind::NoRecordsFound {
-                response_code: ResponseCode::NoError,
-                ..
-            }
-        )
-    })
+/// The name exists but has no records of the asked type.
+fn no_address_records(error: &NetError) -> bool {
+    matches!(
+        error,
+        NetError::Dns(DnsError::NoRecordsFound(NoRecords {
+            response_code: ResponseCode::NoError,
+            ..
+        }))
+    )
 }
 
 /// A list URL is HTTPS on port 443 with a public DNS name and no credentials,
