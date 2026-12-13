@@ -1355,6 +1355,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn restoring_tracking_does_not_wait_for_a_draft() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        // A draft of other domains: its apply waits for the choice.
+        answer(&service, &["198.51.100.4"]);
+        service
+            .store()
+            .write(move |repo| {
+                let mut draft = repo
+                    .destinations()?
+                    .into_iter()
+                    .find_map(|s| s.applied.filter(|x| x.id == d))
+                    .unwrap();
+                draft.domains = vec!["other.example".into()];
+                repo.save_destination_draft(Some(d), draft, Vec::new())?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let revision = shown(&service, d).await;
+
+        service
+            .restore_tracking(d, revision, NOW + 10)
+            .await
+            .unwrap();
+
+        assert_eq!(targets(&rule_of(&service, d).await), set(&["192.0.2.1"]));
+        let model = model(&service).await;
+        assert!(
+            model.destinations[&d].stored.draft.is_some(),
+            "the draft stays"
+        );
+        assert!(hand_edits(&model, &service.driver().state()).is_empty());
+    }
+
+    #[tokio::test]
     async fn restoring_tracking_puts_back_only_the_addresses() {
         let service = service();
         let d = hand_edited(&service).await;

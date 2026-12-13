@@ -76,11 +76,20 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         over_hand_edit: Option<&str>,
     ) -> Result<SyncReport, CoreError> {
         let model = self.store.read(EffectiveModel::load).await?;
-        let entry = model.destinations.get(&id).filter(|e| written(e));
-        let (Some(entry), Some(current)) = (entry, entry.and_then(|e| e.resolved.as_ref())) else {
+        let Some(entry) = model.destinations.get(&id).filter(|e| written(e)) else {
             return Ok(SyncReport::default());
         };
-        if is_dirty(&model, entry) {
+        // Over a hand edit go the addresses the applied state tracks, which
+        // the notice showed, a draft or not: the draft waits for its apply,
+        // and that apply waits for this choice.
+        let current = match over_hand_edit {
+            Some(_) => entry.applied_resolved.as_ref(),
+            None => entry.resolved.as_ref(),
+        };
+        let Some(current) = current else {
+            return Ok(SyncReport::default());
+        };
+        if over_hand_edit.is_none() && is_dirty(&model, entry) {
             let items = vec![(id, ItemResult::Skipped(vec![Reason::Draft]))];
             return Ok(SyncReport { items });
         }
