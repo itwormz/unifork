@@ -31,7 +31,9 @@ const SAMPLES: usize = 10;
 
 /// One destination as its router rule catches traffic.
 pub struct Side<'a> {
-    pub destination: &'a Destination,
+    pub destination: Cow<'a, Destination>,
+    /// Who the rule catches: the members of each of its groups.
+    pub sources: Vec<&'a Members>,
     /// What the rule holds: the typed addresses, and a tracked list's
     /// resolved ones.
     pub addresses: Vec<Cow<'a, AddressEntry>>,
@@ -40,10 +42,11 @@ pub struct Side<'a> {
 }
 
 impl<'a> Side<'a> {
-    /// `destination` as a rule of `manual` addresses and, for a tracked list,
-    /// the `resolved` version, sent to `exit`.
+    /// `destination` as a rule from `sources` of `manual` addresses and, for
+    /// a tracked list, the `resolved` version, sent to `exit`.
     fn of(
-        destination: &'a Destination,
+        destination: Cow<'a, Destination>,
+        sources: Vec<&'a Members>,
         manual: &'a [AddressEntry],
         resolved: Option<&'a Resolution>,
         exit: Option<ExitId>,
@@ -62,10 +65,23 @@ impl<'a> Side<'a> {
         };
         Some(Side {
             destination,
+            sources,
             addresses,
             exit: exit?,
         })
     }
+}
+
+/// The members of the groups of `destination`, of those in `groups`.
+fn members_of<'a>(
+    destination: &Destination,
+    groups: &'a BTreeMap<GroupId, Group>,
+) -> Vec<&'a Members> {
+    destination
+        .groups
+        .iter()
+        .filter_map(|id| Some(&groups.get(id)?.members))
+        .collect()
 }
 
 fn live_rule<'a>(state: &'a RouterState, entry: &DestinationEntry) -> Option<&'a RouterRule> {
@@ -135,7 +151,7 @@ pub struct Overlap {
 /// The overlaps once the drafts are applied, as the plan would write the
 /// rules: what the map and the plan show.
 pub fn of_effective(model: &EffectiveModel, state: &RouterState) -> Vec<Overlap> {
-    let groups = model
+    let groups: BTreeMap<GroupId, Group> = model
         .groups
         .iter()
         .filter_map(|(id, s)| Some((*id, s.effective()?.clone())))
@@ -156,43 +172,69 @@ pub fn of_effective(model: &EffectiveModel, state: &RouterState) -> Vec<Overlap>
                 return None;
             }
             let exit = desired_exit(destination, live, state);
-            Side::of(destination, &entry.addresses, entry.resolved.as_ref(), exit)
+            let sources = members_of(destination, &groups);
+            let (addresses, resolved) = (&entry.addresses, entry.resolved.as_ref());
+            Side::of(
+                Cow::Borrowed(destination),
+                sources,
+                addresses,
+                resolved,
+                exit,
+            )
         })
         .collect();
-    find(&sides, &groups, &state.clients)
+    find(&sides, &state.clients)
 }
 
-/// The overlaps of the rules applied to the router: the version each was
-/// written with, on the exit the router has it on.
+/// The overlaps of the rules on the router: each as the router has it, with
+/// the addresses it holds named as the version it was written with names
+/// them. A rule the router lacks catches nothing.
 pub fn of_applied(model: &EffectiveModel, state: &RouterState) -> Vec<Overlap> {
-    let groups = model
-        .groups
-        .iter()
-        .filter_map(|(id, s)| Some((*id, s.applied.clone()?)))
-        .collect();
     let sides: Vec<Side<'_>> = model
         .destinations
         .values()
         .filter_map(|entry| {
-            let destination = entry.stored.applied.as_ref()?;
-            let exit = live_rule(state, entry)
-                .map(|rule| rule.exit.clone())
-                .or_else(|| entry.active_exit.clone())
-                .or_else(|| desired_exit(destination, None, state));
-            let synced = entry.synced.as_ref();
-            let mut side = Side::of(destination, &entry.applied_addresses, synced, exit)?;
+            let applied = entry.stored.applied.as_ref()?;
+            let live = live_rule(state, entry)?;
+            let mut destination = applied.clone();
+            destination.enabled = live.enabled;
+            match &live.target {
+                RuleTarget::Addresses { ports, .. } => {
+                    if !matches!(
+                        destination.kind,
+                        DestinationKind::Domains | DestinationKind::List
+                    ) {
+                        destination.kind = DestinationKind::Addresses;
+                    }
+                    destination.ports = ports.clone();
+                }
+                RuleTarget::RouterDomains { domains, ports } => {
+                    destination.kind = DestinationKind::RouterDomains;
+                    destination.domains = domains.clone();
+                    destination.ports = ports.clone();
+                }
+                RuleTarget::Everything => destination.kind = DestinationKind::Everything,
+                // What such a rule catches is not known.
+                RuleTarget::Unsupported { .. } => return None,
+            }
+            let (addresses, synced) = (&entry.applied_addresses, entry.synced.as_ref());
+            let exit = Some(live.exit.clone());
+            let mut side = Side::of(
+                Cow::Owned(destination),
+                vec![&live.sources],
+                addresses,
+                synced,
+                exit,
+            )?;
             // The router's list counts, a hand edit included; what is stored
             // only names its addresses.
-            if let Some(RuleTarget::Addresses { values, .. }) =
-                live_rule(state, entry).map(|rule| &rule.target)
-                && !side.addresses.is_empty()
-            {
+            if let RuleTarget::Addresses { values, .. } = &live.target {
                 side.addresses = held(values, &side.addresses);
             }
             Some(side)
         })
         .collect();
-    find(&sides, &groups, &state.clients)
+    find(&sides, &state.clients)
 }
 
 /// `values` as entries: the known one of each, else a bare address.
@@ -292,11 +334,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
 }
 
 /// Every pair of `sides` that overlaps, `a` before `b` by id.
-pub fn find(
-    sides: &[Side<'_>],
-    groups: &BTreeMap<GroupId, Group>,
-    clients: &[RouterClient],
-) -> Vec<Overlap> {
+pub fn find(sides: &[Side<'_>], clients: &[RouterClient]) -> Vec<Overlap> {
     let network_of: BTreeMap<&Mac, &NetworkId> = clients
         .iter()
         .filter_map(|c| Some((&c.mac, c.network.as_ref()?)))
@@ -304,10 +342,10 @@ pub fn find(
     let mut rules: Vec<Rule<'_>> = sides
         .iter()
         .filter(|side| {
-            let d = side.destination;
-            d.enabled && !d.groups.is_empty() && !d.exits.is_empty()
+            let d = &side.destination;
+            d.enabled && !side.sources.is_empty() && !d.exits.is_empty()
         })
-        .map(|side| Rule::new(side, groups))
+        .map(Rule::new)
         .collect();
     rules.sort_by_key(|rule| rule.side.destination.id);
     let mut out = Vec::new();
@@ -330,20 +368,15 @@ struct Rule<'a> {
 }
 
 impl<'a> Rule<'a> {
-    fn new(side: &'a Side<'a>, groups: &'a BTreeMap<GroupId, Group>) -> Rule<'a> {
+    fn new(side: &'a Side<'a>) -> Rule<'a> {
         let mut rule = Rule {
             side,
             all: false,
             networks: BTreeSet::new(),
             devices: BTreeSet::new(),
         };
-        for group in side
-            .destination
-            .groups
-            .iter()
-            .filter_map(|id| groups.get(id))
-        {
-            match &group.members {
+        for members in &side.sources {
+            match members {
                 Members::All => rule.all = true,
                 Members::Some { networks, devices } => {
                     rule.networks.extend(networks);
@@ -405,7 +438,7 @@ impl Rule<'_> {
     /// traffic and send it to different exits.
     fn overlap(&self, b: &Rule<'_>, network_of: &BTreeMap<&Mac, &NetworkId>) -> Option<Overlap> {
         let a = self;
-        let (da, db) = (a.side.destination, b.side.destination);
+        let (da, db) = (&*a.side.destination, &*b.side.destination);
         // A rule of all traffic is written without ports: it holds every port.
         let everything = |d: &Destination| d.kind == DestinationKind::Everything;
         let ports_meet = everything(da) || everything(db) || da.ports.overlaps(&db.ports);
@@ -434,7 +467,7 @@ impl Rule<'_> {
     fn shared_targets(&self, b: &Rule<'_>) -> Option<Shared> {
         let a = self;
         use DestinationKind::{Everything, RouterDomains};
-        let (da, db) = (a.side.destination, b.side.destination);
+        let (da, db) = (&*a.side.destination, &*b.side.destination);
         match (da.kind, db.kind) {
             (Everything, Everything) => Some(Shared {
                 everything: true,
@@ -458,7 +491,7 @@ impl Rule<'_> {
     /// All the traffic of the rule, as it names it: the domains of a router domain
     /// rule, else the addresses it holds, by their domain where they have one.
     fn all_traffic(&self) -> Option<Shared> {
-        let d = self.side.destination;
+        let d = &*self.side.destination;
         let mut shared = Shared::default();
         if d.kind == DestinationKind::RouterDomains {
             shared.domains = d.domains.iter().take(SAMPLES).cloned().collect();
@@ -710,15 +743,17 @@ mod tests {
     }
 
     fn find_in(pairs: &[(Destination, Vec<AddressEntry>)]) -> Vec<Overlap> {
+        let groups = groups();
         let sides: Vec<Side<'_>> = pairs
             .iter()
             .map(|(destination, addresses)| Side {
-                destination,
+                destination: Cow::Borrowed(destination),
+                sources: members_of(destination, &groups),
                 addresses: addresses.iter().map(Cow::Borrowed).collect(),
                 exit: destination.exits[0].clone(),
             })
             .collect();
-        find(&sides, &groups(), &clients())
+        find(&sides, &clients())
     }
 
     fn video() -> Vec<AddressEntry> {
@@ -728,8 +763,9 @@ mod tests {
     mod journal {
         use super::*;
         use crate::{
-            driver::fake::FakeDriver,
+            driver::{RouterDriver, fake::FakeDriver},
             fetch::fake::FakeFetcher,
+            model::RuleId,
             store::{Entity, Store},
         };
 
@@ -744,24 +780,49 @@ mod tests {
             }
         }
 
-        /// Applies `d` from group `members` with `addresses`.
+        /// Applies `d` from group `members` with `addresses`, and puts its
+        /// rule on the router. Returns the destination and its rule.
         async fn applied(
             core: &Core,
             mut d: Destination,
             members: Members,
             addresses: Vec<AddressEntry>,
-        ) -> DestinationId {
-            core.store()
+        ) -> (DestinationId, RuleId) {
+            let rule = RouterRule {
+                id: None,
+                name: d.name.clone(),
+                enabled: d.enabled,
+                kill_switch: false,
+                sources: members.clone(),
+                target: RuleTarget::Addresses {
+                    values: addresses.iter().map(|e| e.value.clone()).collect(),
+                    ports: Ports::default(),
+                },
+                exit: d.exits[0].clone(),
+                revision: String::new(),
+            };
+            let rule_id = core.driver().create_rule(&rule).await.unwrap();
+            let linked = rule_id.clone();
+            let id = core
+                .store()
                 .write(move |repo| {
                     let g = repo.save_group_draft(None, format!("G{}", d.id.0), members)?;
                     repo.promote(Entity::Group(g))?;
                     d.groups = BTreeSet::from([g]);
                     let id = repo.save_destination_draft(None, d, addresses)?;
                     repo.promote(Entity::Destination(id))?;
+                    repo.set_destination_rule(id, Some(&linked))?;
                     Ok(id)
                 })
                 .await
-                .unwrap()
+                .unwrap();
+            (id, rule_id)
+        }
+
+        /// One look at the router, as the watch takes it.
+        async fn look(core: &Core, now: Timestamp) {
+            let state = core.observe(now).await.unwrap();
+            core.note_overlaps(now, &state).await;
         }
 
         async fn overlap_events(core: &Core) -> Vec<crate::model::Event> {
@@ -815,19 +876,19 @@ mod tests {
                 video(),
             )
             .await;
-            core.note_overlaps(10, &state()).await;
-            core.note_overlaps(20, &state()).await;
+            look(&core, 10).await;
+            look(&core, 20).await;
             assert_eq!(overlap_events(&core).await, [], "nothing overlaps yet");
 
-            let second = applied(
+            let (_, second) = applied(
                 &core,
                 destination(2, DestinationKind::Domains, 0, "wan"),
                 mac,
                 video(),
             )
             .await;
-            core.note_overlaps(30, &state()).await;
-            core.note_overlaps(40, &state()).await;
+            look(&core, 30).await;
+            look(&core, 40).await;
             let events = overlap_events(&core).await;
             assert_eq!(events.len(), 1, "{events:?}");
             let e = &events[0];
@@ -842,23 +903,9 @@ mod tests {
 
             // Gone, then back: news again.
             for (enabled, at) in [(false, 50), (true, 60)] {
-                let mut d = destination(2, DestinationKind::Domains, 0, "wan");
-                core.store()
-                    .write(move |repo| {
-                        d.id = second;
-                        d.groups = repo
-                            .destinations()?
-                            .into_iter()
-                            .find_map(|s| s.applied.filter(|a| a.id == second))
-                            .map(|a| a.groups)
-                            .unwrap_or_default();
-                        d.enabled = enabled;
-                        repo.save_destination_draft(Some(second), d, video())?;
-                        repo.promote(Entity::Destination(second))
-                    })
-                    .await
-                    .unwrap();
-                core.note_overlaps(at, &state()).await;
+                core.driver()
+                    .external_edit(&second, |r| r.enabled = enabled);
+                look(&core, at).await;
             }
             assert_eq!(overlap_events(&core).await.len(), 2);
         }
@@ -878,7 +925,7 @@ mod tests {
                 video(),
             )
             .await;
-            core.note_overlaps(10, &state()).await;
+            look(&core, 10).await;
             applied(
                 &core,
                 destination(2, DestinationKind::Domains, 0, "wan"),
@@ -889,12 +936,12 @@ mod tests {
             let journal = |fail| core.store().write(move |repo| repo.fail_journal(fail));
 
             journal(true).await.unwrap();
-            core.note_overlaps(20, &state()).await;
+            look(&core, 20).await;
             journal(false).await.unwrap();
             assert_eq!(overlap_events(&core).await, []);
 
-            core.note_overlaps(30, &state()).await;
-            core.note_overlaps(40, &state()).await;
+            look(&core, 30).await;
+            look(&core, 40).await;
             assert_eq!(overlap_events(&core).await.len(), 1);
         }
 
@@ -920,8 +967,8 @@ mod tests {
                 video(),
             )
             .await;
-            core.note_overlaps(10, &state()).await;
-            core.note_overlaps(20, &state()).await;
+            look(&core, 10).await;
+            look(&core, 20).await;
             assert_eq!(overlap_events(&core).await, []);
         }
     }
@@ -1004,26 +1051,95 @@ mod tests {
             }
         }
 
-        #[test]
-        fn tracked_lists_meet_by_their_resolved_addresses() {
-            let model = model_of(vec![
+        /// Rule `id` on `exit` from `sources`, holding `address`.
+        fn holding(id: &str, exit: &str, sources: Members, address: &str) -> RouterRule {
+            RouterRule {
+                sources,
+                target: RuleTarget::Addresses {
+                    values: vec![AddressValue::parse(address).unwrap()],
+                    ports: Ports::default(),
+                },
+                ..live(id, exit)
+            }
+        }
+
+        fn lan() -> Members {
+            Members::some([NetworkId("lan".into())], []).unwrap()
+        }
+
+        fn mac() -> Members {
+            Members::some([], [Mac::parse(MAC).unwrap()]).unwrap()
+        }
+
+        /// Two tracked destinations on other exits, one for the LAN and one
+        /// for its MacBook, of one resolved address, linked to r1 and r2.
+        fn tracked_pair() -> EffectiveModel {
+            model_of(vec![
                 entry(
                     destination(1, DestinationKind::Domains, 1, "wg"),
                     &["203.0.113.1"],
-                    None,
+                    Some("r1"),
                 ),
                 entry(
                     destination(2, DestinationKind::Domains, 2, "wan"),
                     &["203.0.113.1"],
-                    None,
+                    Some("r2"),
                 ),
+            ])
+        }
+
+        #[test]
+        fn tracked_lists_meet_by_their_resolved_addresses() {
+            let model = tracked_pair();
+            let on_router = state(vec![
+                holding("r1", "wg", lan(), "203.0.113.1"),
+                holding("r2", "wan", mac(), "203.0.113.1"),
             ]);
             for overlaps in [
                 of_effective(&model, &state(Vec::new())),
-                of_applied(&model, &state(Vec::new())),
+                of_applied(&model, &on_router),
             ] {
                 assert_eq!(overlaps.len(), 1);
                 assert_eq!(overlaps[0].domains, ["video.example.com"]);
+            }
+        }
+
+        #[test]
+        fn the_journal_takes_each_rule_as_the_router_has_it() {
+            let model = tracked_pair();
+            let r1 = || holding("r1", "wg", lan(), "203.0.113.1");
+            let r2 = || holding("r2", "wan", mac(), "203.0.113.1");
+            let off = RouterRule {
+                enabled: false,
+                ..r1()
+            };
+            let other_port = RouterRule {
+                target: RuleTarget::Addresses {
+                    values: vec![AddressValue::parse("203.0.113.1").unwrap()],
+                    ports: Ports::parse("8443").unwrap(),
+                },
+                ..r1()
+            };
+            let r2_on_443 = RouterRule {
+                target: RuleTarget::Addresses {
+                    values: vec![AddressValue::parse("203.0.113.1").unwrap()],
+                    ports: Ports::parse("443").unwrap(),
+                },
+                ..r2()
+            };
+            let guests = holding(
+                "r1",
+                "wg",
+                Members::some([NetworkId("guest".into())], []).unwrap(),
+                "203.0.113.1",
+            );
+            for (rules, why) in [
+                (vec![r2()], "the first rule is gone from the router"),
+                (vec![off, r2()], "the first rule is off on the router"),
+                (vec![other_port, r2_on_443], "the router's ports differ"),
+                (vec![guests, r2()], "the router's sources differ"),
+            ] {
+                assert_eq!(of_applied(&model, &state(rules)), [], "{why}");
             }
         }
 
@@ -1057,34 +1173,16 @@ mod tests {
 
         #[test]
         fn the_journal_judges_a_hand_edited_rule_by_the_routers_list() {
-            let model = model_of(vec![
-                entry(
-                    destination(1, DestinationKind::Domains, 1, "wg"),
-                    &["203.0.113.1"],
-                    Some("r1"),
-                ),
-                entry(
-                    destination(2, DestinationKind::Domains, 2, "wan"),
-                    &["203.0.113.1"],
-                    Some("r2"),
-                ),
-            ]);
-            let on = |id, exit, address: &str| RouterRule {
-                target: RuleTarget::Addresses {
-                    values: vec![AddressValue::parse(address).unwrap()],
-                    ports: Ports::default(),
-                },
-                ..live(id, exit)
-            };
+            let model = tracked_pair();
             // The first rule's address was changed on the router by hand.
             let edited = state(vec![
-                on("r1", "wg", "203.0.113.2"),
-                on("r2", "wan", "203.0.113.1"),
+                holding("r1", "wg", lan(), "203.0.113.2"),
+                holding("r2", "wan", mac(), "203.0.113.1"),
             ]);
             assert_eq!(of_applied(&model, &edited), []);
             let both = state(vec![
-                on("r1", "wg", "203.0.113.1"),
-                on("r2", "wan", "203.0.113.1"),
+                holding("r1", "wg", lan(), "203.0.113.1"),
+                holding("r2", "wan", mac(), "203.0.113.1"),
             ]);
             let overlaps = of_applied(&model, &both);
             assert_eq!(
