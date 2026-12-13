@@ -7,13 +7,15 @@ use crate::{
     driver::{RouterRule, RouterState, RuleTarget},
     model::{
         AddressEntry, Destination, DestinationId, DestinationKind, Group, GroupId, Members, Origin,
-        Ports, RuleId, Timestamp, validate_name,
+        Ports, Timestamp, validate_name,
     },
     store::{Draft, Entity, Repo, Store, StoreError},
 };
 
 const ALL_DEVICES_GROUP: &str = "All devices";
 const UNKNOWN_SOURCES: &str = "rule sources not recognized";
+/// The marker 0.0.2 gave a placeholder, which it linked to no rule.
+const UNKNOWN_SOURCES_0_0_2: &str = "источники правила не распознаны";
 const UNNAMED_RULE: &str = "Unnamed rule";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -71,20 +73,32 @@ pub(super) fn import_new_rules(
 
 /// Whether `destination` stands for a rule whose sources UniFork could not read.
 pub(super) fn is_placeholder(destination: &Destination) -> bool {
-    destination.read_only.as_deref() == Some(UNKNOWN_SOURCES)
+    matches!(
+        destination.read_only.as_deref(),
+        Some(UNKNOWN_SOURCES | UNKNOWN_SOURCES_0_0_2)
+    )
 }
 
-/// The placeholder destination linked to `rule`, if any.
-fn placeholder_of(repo: &Repo, rule: &RuleId) -> Result<Option<DestinationId>, StoreError> {
+/// The placeholder destination of `rule`: the one linked to it, else one
+/// 0.0.2 made, which has the rule's name and no link.
+fn placeholder_of(repo: &Repo, rule: &RouterRule) -> Result<Option<Destination>, StoreError> {
+    let Some(rule_id) = &rule.id else {
+        return Ok(None);
+    };
+    let mut unlinked = None;
     for stored in repo.destinations()? {
         let Some(destination) = stored.applied.filter(is_placeholder) else {
             continue;
         };
-        if repo.destination_rule(destination.id)?.as_ref() == Some(rule) {
-            return Ok(Some(destination.id));
+        match repo.destination_rule(destination.id)? {
+            Some(linked) if linked == *rule_id => return Ok(Some(destination)),
+            None if unlinked.is_none() && destination.name == rule_name(rule) => {
+                unlinked = Some(destination);
+            }
+            _ => {}
         }
     }
-    Ok(None)
+    Ok(unlinked)
 }
 
 /// The applied groups a writable destination may join. R20: a read-only
@@ -128,13 +142,15 @@ fn import_rules(
 
     for rule in rules {
         // A rule imported while its sources were unknown is linked to its placeholder.
-        let placeholder = match &rule.id {
-            Some(rule_id) => placeholder_of(repo, rule_id)?,
-            None => None,
-        };
+        let placeholder = placeholder_of(repo, rule)?;
         if matches!(&rule.sources, Members::Some { networks, devices } if networks.is_empty() && devices.is_empty())
         {
-            if placeholder.is_some() {
+            if let Some(mut placeholder) = placeholder {
+                if placeholder.read_only.as_deref() != Some(UNKNOWN_SOURCES) {
+                    placeholder.read_only = Some(UNKNOWN_SOURCES.to_string());
+                    repo.adopt_destination(placeholder.clone(), None)?;
+                }
+                repo.set_destination_rule(placeholder.id, rule.id.as_ref())?;
                 continue;
             }
             let (mut destination, _) = destination_of(rule, now);
@@ -188,10 +204,10 @@ fn import_rules(
         let id = match placeholder {
             // The router now names sources UniFork reads: the placeholder
             // becomes the rule's destination.
-            Some(id) => {
-                destination.id = id;
+            Some(placeholder) => {
+                destination.id = placeholder.id;
                 repo.adopt_destination(destination, Some(&addresses))?;
-                id
+                placeholder.id
             }
             None => {
                 let id = repo.save_destination_draft(None, destination, addresses)?;
@@ -585,6 +601,64 @@ mod tests {
         );
         assert_eq!(d[0].kind, DestinationKind::Addresses);
         assert!(addresses[0].1.is_empty());
+    }
+
+    /// A placeholder as 0.0.2 imported it: its own marker and no rule link.
+    async fn placeholder_0_0_2(store: &Store, name: &str) -> DestinationId {
+        let name = name.to_string();
+        store
+            .write(move |repo| {
+                let (mut destination, _) =
+                    destination_of(&rule("r1", &name, lan(), addresses_target()), 1);
+                destination.kind = DestinationKind::Addresses;
+                destination.domains.clear();
+                destination.read_only = Some(UNKNOWN_SOURCES_0_0_2.to_string());
+                let id = repo.save_destination_draft(None, destination, Vec::new())?;
+                repo.promote(Entity::Destination(id))?;
+                Ok(id)
+            })
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_placeholder_from_0_0_2_is_linked_not_made_again() {
+        let empty = Members::Some {
+            networks: Default::default(),
+            devices: Default::default(),
+        };
+        let store = Store::open_memory();
+        let old = placeholder_0_0_2(&store, "Broken").await;
+        let broken = rule("r1", "Broken", empty, addresses_target());
+
+        let imported = store
+            .write(move |repo| import_new_rules(repo, &[broken], 7))
+            .await
+            .unwrap();
+
+        assert_eq!(imported, []);
+        let (_, d, _) = snapshot(&store).await;
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].read_only.as_deref(), Some(UNKNOWN_SOURCES));
+        let linked = store.read(move |r| r.destination_rule(old)).await.unwrap();
+        assert_eq!(linked, Some(RuleId("r1".into())));
+    }
+
+    #[tokio::test]
+    async fn a_placeholder_from_0_0_2_takes_its_rule_once_the_sources_read() {
+        let store = Store::open_memory();
+        let old = placeholder_0_0_2(&store, "Broken").await;
+        let fixed = rule("r1", "Broken", lan(), addresses_target());
+
+        let imported = store
+            .write(move |repo| import_new_rules(repo, &[fixed], 7))
+            .await
+            .unwrap();
+
+        assert_eq!(imported, [old]);
+        let (_, d, _) = snapshot(&store).await;
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].read_only, None);
     }
 
     #[tokio::test]
