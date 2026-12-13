@@ -133,6 +133,7 @@ export const en: Record<keyof typeof ru, string> = {
   "handEdit.restore": "Bring back {n} IP",
   "handEdit.moved": "The rule on the router has changed since: the new state is shown, choose again",
   "handEdit.movedUnread": "The rule on the router has changed, and the new state could not be loaded: reload the page",
+  "handEdit.doneUnread": "The choice is made, and the new state could not be loaded: reload the page",
   "drift.field.name": "name",
   "drift.field.enabled": "on/off",
   "drift.field.kill_switch": "Kill Switch",

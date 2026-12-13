@@ -3,6 +3,7 @@ import { expect, test, vi } from "vitest";
 import { EDIT, handEdited } from "../../tests/fixtures/handedit";
 import { overlapping } from "../../tests/fixtures/overlap";
 import { ApiError } from "../lib/server/api";
+import { HELD } from "../lib/shell/held";
 import { current } from "../lib/model/model";
 import type { Model } from "../lib/server/types";
 import DestinationOverview from "./DestinationOverview.svelte";
@@ -66,6 +67,34 @@ test("a_reread_that_fails_is_not_told_as_new_data", async () => {
   expect((await screen.findByRole("alert")).textContent).toBe(
     "Правило на роутере уже изменилось, а новые данные загрузить не удалось: обновите страницу",
   );
+});
+
+test("a_made_choice_whose_reread_fails_is_not_offered_again", async () => {
+  const { api, onchanged } = mount();
+  onchanged.mockResolvedValueOnce(false);
+  await fireEvent.click(screen.getByRole("button", { name: "Оставить 5 IP" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Выбор сделан, а новые данные загрузить не удалось: обновите страницу",
+  );
+  for (const name of ["Оставить 5 IP", "Вернуть 4 IP"]) {
+    expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+  }
+  await fireEvent.click(screen.getByRole("button", { name: "Вернуть 4 IP" }));
+  expect(api.restoreHandEdit).not.toHaveBeenCalled();
+});
+
+test("the_drawer_is_held_while_a_choice_runs", async () => {
+  const api = { keepHandEdit: vi.fn(async () => {}), restoreHandEdit: vi.fn(async () => {}) };
+  let finish = () => {};
+  api.restoreHandEdit.mockImplementationOnce(() => new Promise<void>((done) => (finish = done)));
+  const held = vi.fn();
+  const props = { d: destination(handEdited()), edit: EDIT, api, onchanged: async () => true };
+  render(HandEditNotice, { props, context: new Map([[HELD, held]]) });
+
+  await fireEvent.click(screen.getByRole("button", { name: "Вернуть 4 IP" }));
+  await vi.waitFor(() => expect(held).toHaveBeenLastCalledWith(true));
+  finish();
+  await vi.waitFor(() => expect(held).toHaveBeenLastCalledWith(false));
 });
 
 test("a_refusal_stays_with_its_destination", async () => {

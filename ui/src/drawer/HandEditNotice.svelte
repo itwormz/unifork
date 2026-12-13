@@ -4,6 +4,7 @@
   import { lang, t } from "../lib/i18n";
   import { named, routerLine } from "../lib/model/handedits";
   import * as realApi from "../lib/server/api";
+  import { reportHeld } from "../lib/shell/held.svelte";
   import type { Destination, HandEdit } from "../lib/server/types";
   import Button from "../ui/Button.svelte";
   import Icon from "../ui/Icon.svelte";
@@ -26,18 +27,27 @@
   );
 
   let busy = $state(false);
+  // The drawer stays while a choice runs: its outcome is told here.
+  reportHeld(() => busy);
   /** A refused choice, told only beside the destination it was about. */
   let failure = $state<{ id: number; text: string } | null>(null);
   const error = $derived(failure?.id === d.id ? failure.text : null);
+  /** A choice that went through while the model could not be read again: the edit shown is made. */
+  let chosen = $state<{ id: number; revision: string } | null>(null);
+  const made = $derived(chosen?.id === d.id && chosen.revision === edit.revision);
 
   async function choose(action: (id: number, revision: string) => Promise<void>) {
-    if (busy) return;
+    if (busy || made) return;
     const id = d.id;
+    const revision = edit.revision;
     busy = true;
     failure = null;
     try {
-      await action(id, edit.revision);
-      await onchanged();
+      await action(id, revision);
+      if ((await onchanged()) === false) {
+        chosen = { id, revision };
+        failure = { id, text: t("handEdit.doneUnread") };
+      }
     } catch (e) {
       // 409: the rule moved on the router, or the edit is gone: show the new look.
       const moved = e instanceof realApi.ApiError && e.status === 409;
@@ -75,7 +85,7 @@
         {#if !compact}<li>{t("handEdit.keepKind")}</li>{/if}
         <li>{t(`handEdit.keepStops.${by}`)}</li>
       </ul>
-      <Button variant="secondary" disabled={busy} onclick={() => choose(api.keepHandEdit)}>
+      <Button variant="secondary" disabled={busy || made} onclick={() => choose(api.keepHandEdit)}>
         {t("handEdit.keep", { n: edit.router_count })}
       </Button>
     </div>
@@ -89,7 +99,7 @@
         {/if}
         {#if !compact}<li>{t(`handEdit.restoreGoesOn.${by}`)}</li>{/if}
       </ul>
-      <Button variant="secondary" disabled={busy} onclick={() => choose(api.restoreHandEdit)}>
+      <Button variant="secondary" disabled={busy || made} onclick={() => choose(api.restoreHandEdit)}>
         {t("handEdit.restore", { n: edit.tracked_count })}
       </Button>
     </div>
