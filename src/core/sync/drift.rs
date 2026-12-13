@@ -445,24 +445,31 @@ fn keep_draft(
         return Ok(false);
     };
     let merged = merge(draft, old, new);
-    let values = |list: &[AddressEntry]| {
-        list.iter()
-            .map(|e| e.value.clone())
-            .collect::<BTreeSet<_>>()
-    };
-    let draft_addresses = if values(&entry.addresses) == values(&entry.applied_addresses) {
-        // The list itself follows the router; what the draft wrote about an
-        // address stays.
-        applied_addresses
-            .iter()
-            .map(|e| with_drafted_note(entry, e))
-            .collect()
-    } else {
-        entry.addresses.clone()
-    };
+    let draft_addresses = merge_addresses(entry, applied_addresses);
     let gone = merged == *new && noted(&draft_addresses) == noted(applied_addresses);
     repo.save_destination_draft(Some(new.id), merged, draft_addresses)?;
     Ok(gone)
+}
+
+/// The drafted list laid over the router's `adopted` one: the draft's own
+/// additions and removals against the old applied list, the rest as the
+/// router has it. What the draft wrote about an address stays.
+fn merge_addresses(entry: &DestinationEntry, adopted: &[AddressEntry]) -> Vec<AddressEntry> {
+    let in_list =
+        |list: &[AddressEntry], value: &AddressValue| list.iter().any(|e| e.value == *value);
+    let (drafted, applied) = (&entry.addresses, &entry.applied_addresses);
+    let mut list: Vec<_> = adopted
+        .iter()
+        .filter(|e| in_list(drafted, &e.value) || !in_list(applied, &e.value))
+        .map(|e| with_drafted_note(entry, e))
+        .collect();
+    let added: Vec<_> = drafted
+        .iter()
+        .filter(|e| !in_list(applied, &e.value) && !in_list(&list, &e.value))
+        .cloned()
+        .collect();
+    list.extend(added);
+    list
 }
 
 /// The addresses with what people wrote about them.
@@ -1147,6 +1154,44 @@ mod tests {
                 (value("192.0.2.10"), ("office", Some("office.example.com"))),
                 (value("198.51.100.1"), ("", None)),
             ])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_drafted_list_keeps_its_own_changes_over_the_routers_list() {
+        let service = service();
+        let d = fixed(&service).await;
+        service
+            .store()
+            .write(move |repo| {
+                let destination = repo
+                    .destinations()?
+                    .into_iter()
+                    .find_map(|s| s.applied.filter(|x| x.id == d))
+                    .unwrap();
+                repo.save_destination_draft(Some(d), destination, manual(&["192.0.2.11"]))?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let rule = rule_id(&service, d).await;
+        service.driver().external_edit(&rule, |r| {
+            r.target = RuleTarget::Addresses {
+                values: vec![value("192.0.2.10"), value("198.51.100.1")],
+                ports: Ports::default(),
+            };
+        });
+
+        look(&service, NOW).await;
+
+        let model = model(&service).await;
+        let entry = &model.destinations[&d];
+        assert!(entry.stored.draft.is_some());
+        let drafted: BTreeSet<_> = entry.addresses.iter().map(|e| e.value.clone()).collect();
+        assert_eq!(
+            drafted,
+            BTreeSet::from([value("192.0.2.11"), value("198.51.100.1")]),
+            "the draft still drops .10 and adds .11; the router's new address stays"
         );
     }
 
