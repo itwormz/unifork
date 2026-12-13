@@ -140,7 +140,11 @@ pub fn patch_rule(fresh: &Value, rule: &RouterRule) -> Value {
     } else {
         json!({})
     };
-    body["description"] = json!(rule.name.trim());
+    // A name the router already has stays as it is, blank or spaced: only a
+    // new one is written, trimmed.
+    if !same_name(fresh, rule) {
+        body["description"] = json!(rule.name.trim());
+    }
     body["enabled"] = json!(rule.enabled);
     body["kill_switch_enabled"] = json!(rule.kill_switch);
     body["target_devices"] = json!(target_devices(&fresh["target_devices"], &rule.sources));
@@ -183,15 +187,17 @@ pub fn patch_rule(fresh: &Value, rule: &RouterRule) -> Value {
     body
 }
 
+/// Whether `rule` keeps the name the router object `fresh` has.
+fn same_name(fresh: &Value, rule: &RouterRule) -> bool {
+    fresh["description"].as_str() == Some(rule.name.as_str())
+}
+
 fn rejected(message: &str) -> DriverError {
     DriverError::Rejected(message.to_owned())
 }
 
 /// Input checks that need no router access; a failure means nothing was written.
 fn check_rule(rule: &RouterRule) -> Result<(), DriverError> {
-    if !valid_rule_name(rule.name.trim()) {
-        return Err(rejected("invalid rule name"));
-    }
     if rule.exit.0.is_empty() {
         return Err(rejected("rule has no exit"));
     }
@@ -230,6 +236,15 @@ fn check_rule(rule: &RouterRule) -> Result<(), DriverError> {
         }
     }
     Ok(())
+}
+
+/// A name to write must be valid; one the router object `fresh` already has
+/// is not written.
+fn check_name(fresh: Option<&Value>, rule: &RouterRule) -> Result<(), DriverError> {
+    if fresh.is_some_and(|fresh| same_name(fresh, rule)) || valid_rule_name(rule.name.trim()) {
+        return Ok(());
+    }
+    Err(rejected("invalid rule name"))
 }
 
 /// The exit and source networks must exist on the router.
@@ -308,6 +323,7 @@ impl UniFi {
         rule: &RouterRule,
     ) -> Result<RuleId, DriverError> {
         check_rule(rule)?;
+        check_name(None, rule)?;
         let (rules, networks) = self.rules_and_networks().await?;
         let name = rule.name.trim();
         if rules.iter().any(|existing| existing["description"] == name) {
@@ -357,6 +373,7 @@ impl UniFi {
         check_rule(rule)?;
         let (rules, networks) = self.rules_and_networks().await?;
         let fresh = find_fresh(&rules, id, expected_revision)?;
+        check_name(Some(fresh), rule)?;
         check_editable(fresh)?;
         check_references(rule, &networks)?;
         let body = patch_rule(fresh, rule);
@@ -440,5 +457,34 @@ mod tests {
                 Err(DriverError::Conflict)
             ));
         }
+    }
+
+    #[test]
+    fn a_name_the_router_has_is_neither_checked_nor_rewritten() {
+        let rule = |name: &str| RouterRule {
+            id: Some(RuleId("r1".into())),
+            name: name.into(),
+            enabled: true,
+            kill_switch: false,
+            sources: Members::All,
+            target: RuleTarget::Everything,
+            exit: crate::model::ExitId("wan".into()),
+            revision: String::new(),
+        };
+        for name in ["", "Office "] {
+            let fresh = json!({"_id": "r1", "description": name});
+            assert!(check_name(Some(&fresh), &rule(name)).is_ok(), "{name:?}");
+            assert_eq!(patch_rule(&fresh, &rule(name))["description"], name);
+        }
+        let fresh = json!({"_id": "r1", "description": "Office"});
+        assert!(
+            check_name(Some(&fresh), &rule("")).is_err(),
+            "a new blank name"
+        );
+        assert!(
+            check_name(None, &rule("")).is_err(),
+            "a new rule's blank name"
+        );
+        assert_eq!(patch_rule(&fresh, &rule("Home "))["description"], "Home");
     }
 }
