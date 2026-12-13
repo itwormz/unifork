@@ -1,0 +1,46 @@
+import { expect, test } from "vitest";
+import { overlapping } from "../../../tests/fixtures/overlap";
+import { lang } from "../i18n";
+import { columns } from "./model";
+import { goesLine, planLine, whatLine, whoLine } from "./overlaps";
+
+test("overlap_names_who_and_how_each_side_catches_them", () => {
+  const m = overlapping();
+  const [o] = m.overlaps;
+  expect(whoLine(m, o, 3)).toBe("Laptop — здесь через сеть LAN, там как устройство");
+  expect(whoLine(m, o, 1)).toBe("Laptop — здесь как устройство, там через сеть LAN");
+  expect(whatLine(o)).toBe("video.example.com");
+  expect(goesLine(m, o)).toBe("«Офис» → Рабочий: правило для устройства обычно важнее правила для сети");
+});
+
+test("overlap_plan_line_says_here_or_there", () => {
+  const m = overlapping();
+  const [o] = m.overlaps;
+  expect(planLine(m, o, 1)).toBe(
+    "Пересечётся с «Видео»: трафик Laptop к video.example.com, вероятно, пойдёт сюда, через Рабочий. Порядок правил UniFi не гарантирован.",
+  );
+  expect(planLine(m, o, 3)).toContain("вероятно, пойдёт туда, через Рабочий");
+});
+
+test("equal_rules_are_not_forecast", () => {
+  const m = overlapping({ who: [{ network: "lan" }], winner: null, why: null });
+  const [o] = m.overlaps;
+  expect(goesLine(m, o)).toBe("не известно заранее: правила одинаково конкретны, выбирает роутер — обычно то, что создано раньше");
+  expect(planLine(m, o, 1)).toBe("Пересечётся с «Видео»: куда пойдёт трафик сети LAN к video.example.com, решает роутер.");
+  lang.set("en");
+  expect(goesLine(m, o)).toBe("not known in advance: the rules are equally specific; the router picks, usually the one created first");
+});
+
+test("overlap_lists_are_cut_after_three", () => {
+  const m = overlapping({ domains: ["a.example", "b.example", "c.example", "d.example"], addresses: ["192.0.2.9"], everything: false });
+  expect(whatLine(m.overlaps[0])).toBe("a.example, b.example, c.example и ещё 2");
+  expect(whatLine({ ...m.overlaps[0], everything: true })).toBe("весь трафик");
+});
+
+test("both_overlapping_cards_carry_the_alert", () => {
+  const where = columns(overlapping()).where;
+  const alerts = Object.fromEntries(where.map((c) => [c.key, c.alerts]));
+  expect(alerts["destination:1"]).toEqual(["пересечение"]);
+  expect(alerts["destination:3"]).toEqual(["пересечение"]);
+  expect(alerts["destination:2"]).toEqual([]);
+});

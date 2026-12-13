@@ -39,6 +39,8 @@ pub mod kind {
     pub const EXIT_IP_CHECK_FAILED: &str = "exit_ip_check_failed";
     /// A check rule could not be deleted right after its check.
     pub const CHECK_RULE_LEFT: &str = "check_rule_left";
+    /// Two applied destinations started to catch the same traffic for different exits.
+    pub const OVERLAP: &str = "overlap";
 }
 
 /// How old a cached router read may be for `observe` to reuse it, in seconds.
@@ -63,6 +65,9 @@ pub(super) struct Watch {
     /// Destinations whose switch was refused as changed outside, journaled
     /// until their rule matches the applied state again.
     pub(super) conflicts: BTreeSet<DestinationId>,
+    /// Overlapping applied destinations already journaled; `None` before the
+    /// first look, which only sets the baseline.
+    pub(super) overlaps: Option<BTreeSet<(DestinationId, DestinationId)>>,
     /// The write count before the router read of the last `observe`.
     pub(super) read_at_write: u64,
 }

@@ -3,6 +3,7 @@ import { tick } from "svelte";
 import { expect, test, vi } from "vitest";
 import { lang } from "../lib/i18n";
 import { model } from "../../tests/fixtures/model";
+import { overlapping } from "../../tests/fixtures/overlap";
 import { item } from "../../tests/fixtures/plan";
 import { ApiError } from "../lib/server/api";
 import type { ApplyItemView, PlanItemView } from "../lib/server/types";
@@ -51,6 +52,16 @@ async function open(api: ReturnType<typeof fakeApi>, onchanged = vi.fn()) {
   await vi.waitFor(() => expect(screen.queryByText("Читаем план…")).toBeNull());
   return onchanged;
 }
+
+test("queue_warns_about_an_overlap_of_a_destination_item", async () => {
+  const api = fakeApi([create, update]);
+  render(Changes, { model: overlapping(), api, onchanged: vi.fn() });
+  await vi.waitFor(() => expect(screen.queryByText("Читаем план…")).toBeNull());
+  const row = screen.getByText("Куда «Офис»").closest("li")!;
+  expect(within(row).getByText(/Пересечётся с «Видео»: трафик Laptop к video.example.com, вероятно, пойдёт сюда/)).toBeTruthy();
+  const other = screen.getByText("Куда «Сайты»").closest("li")!;
+  expect(within(other).queryByText(/Пересечётся/)).toBeNull();
+});
 
 test("queue_lists_items_with_summary", async () => {
   const api = fakeApi([create, update, group]);

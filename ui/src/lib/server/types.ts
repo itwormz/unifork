@@ -168,11 +168,40 @@ export interface Model {
   networks: Network[];
   clients: Client[];
   capabilities: Capabilities;
+  /** Destinations that catch the same traffic for different exits, drafts applied. */
+  overlaps: Overlap[];
   /** Entities with a draft. */
   pending: number;
   /** A volume is mounted, so edits are kept. */
   persistent: boolean;
 }
+
+/** Who an overlap concerns: every device, one network or one device. */
+export type OverlapWho = "all" | { network: string } | { device: string };
+
+/** Two destinations whose rules catch the same traffic and send it to different exits. */
+export interface Overlap {
+  a: number;
+  b: number;
+  who: OverlapWho[];
+  /** Shared domains, a sample. */
+  domains: string[];
+  /** Shared addresses no domain names, a sample. */
+  addresses: string[];
+  /** Both catch all traffic. */
+  everything: boolean;
+  /** The rule that likely wins; `null` when they are equally specific. */
+  winner: number | null;
+  why: OverlapWhy | null;
+}
+
+export type OverlapWhy =
+  | "device_over_network"
+  | "device_over_all"
+  | "network_over_all"
+  | "address_over_domain"
+  | "address_over_everything"
+  | "domain_over_everything";
 
 export type PlanAction = "local" | "create" | "update" | "delete" | "link";
 

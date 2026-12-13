@@ -169,6 +169,7 @@ impl<D: RouterDriver, F: Fetcher> App<D, F> {
     async fn watch_router(&self, now: Timestamp) {
         if let Some(state) = self.core.observe(now).await {
             self.core.failover(now, &state).await;
+            self.core.note_overlaps(now, &state).await;
             self.core.sweep_checks(&state).await;
             self.core.run_pending_checks(now, &state).await;
         }

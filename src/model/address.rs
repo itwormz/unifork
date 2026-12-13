@@ -154,6 +154,23 @@ impl Ports {
     pub fn is_all(&self) -> bool {
         self.0.is_empty()
     }
+
+    /// Whether some port is in both.
+    pub fn overlaps(&self, other: &Ports) -> bool {
+        let bounds = |spec: &PortSpec| match *spec {
+            PortSpec::One(port) => (port, port),
+            PortSpec::Range(start, stop) => (start, stop),
+        };
+        self.is_all()
+            || other.is_all()
+            || self.0.iter().any(|a| {
+                let (a0, a1) = bounds(a);
+                other.0.iter().any(|b| {
+                    let (b0, b1) = bounds(b);
+                    a0 <= b1 && b0 <= a1
+                })
+            })
+    }
 }
 
 impl fmt::Display for Ports {
@@ -169,6 +186,105 @@ impl fmt::Display for Ports {
         }
         Ok(())
     }
+}
+
+/// Closed interval of addresses of one family, as integers.
+#[derive(Clone, Copy)]
+pub(super) struct Span {
+    pub(super) v4: bool,
+    pub(super) low: u128,
+    pub(super) high: u128,
+}
+
+impl Span {
+    pub(super) fn of(value: &AddressValue) -> Option<Span> {
+        match value {
+            AddressValue::Net(net) => Some(Span::net(net)),
+            AddressValue::Range(a, b) => {
+                let (a, b) = (Span::host(*a), Span::host(*b));
+                (a.v4 == b.v4).then(|| Span {
+                    v4: a.v4,
+                    low: a.low.min(b.low),
+                    high: a.high.max(b.high),
+                })
+            }
+        }
+    }
+
+    pub(super) fn host(addr: IpAddr) -> Span {
+        let (v4, bits) = match addr {
+            IpAddr::V4(ip) => (true, u128::from(u32::from(ip))),
+            IpAddr::V6(ip) => (false, u128::from(ip)),
+        };
+        Span {
+            v4,
+            low: bits,
+            high: bits,
+        }
+    }
+
+    pub(super) fn net(net: &IpNet) -> Span {
+        let host = Span::host(net.addr());
+        let width: u32 = if host.v4 { 32 } else { 128 };
+        let host_bits = width - u32::from(net.prefix());
+        // The net keeps its host bits cleared, so `low` is already the start.
+        let tail = u128::MAX.checked_shr(128 - host_bits).unwrap_or(0);
+        Span {
+            v4: host.v4,
+            low: host.low,
+            high: host.low | tail,
+        }
+    }
+
+    pub(super) fn intersects(&self, other: &Span) -> bool {
+        self.v4 == other.v4 && self.low <= other.high && other.low <= self.high
+    }
+
+    pub(super) fn within(&self, outer: &Span) -> bool {
+        self.v4 == outer.v4 && outer.low <= self.low && self.high <= outer.high
+    }
+
+    /// Whether the span holds more addresses than a net of `prefix` would.
+    pub(super) fn wider_than(&self, prefix: u8) -> bool {
+        let width: u32 = if self.v4 { 32 } else { 128 };
+        let limit = 1u128
+            .checked_shl(width.saturating_sub(u32::from(prefix)))
+            .unwrap_or(u128::MAX);
+        self.high - self.low >= limit
+    }
+}
+
+/// The pairs `(i, j)` where `a[i]` and `b[j]` hold an address in common.
+/// Both lists are swept sorted by start, so long lists stay cheap.
+pub fn overlapping_pairs(a: &[AddressValue], b: &[AddressValue]) -> Vec<(usize, usize)> {
+    let sorted = |values: &[AddressValue]| {
+        let mut spans: Vec<(Span, usize)> = values
+            .iter()
+            .enumerate()
+            .filter_map(|(i, value)| Some((Span::of(value)?, i)))
+            .collect();
+        spans.sort_by_key(|(span, _)| (span.v4, span.low));
+        spans
+    };
+    let (sa, sb) = (sorted(a), sorted(b));
+    let mut pairs = Vec::new();
+    // Each span of one list is checked against the spans of the other that
+    // start before it ends; `from` skips those that ended before it starts.
+    let mut from = 0;
+    for (x, i) in &sa {
+        while from < sb.len() && (sb[from].0.v4, sb[from].0.high) < (x.v4, x.low) {
+            from += 1;
+        }
+        for (y, j) in &sb[from..] {
+            if (y.v4, y.low) > (x.v4, x.high) {
+                break;
+            }
+            if x.intersects(y) {
+                pairs.push((*i, *j));
+            }
+        }
+    }
+    pairs
 }
 
 #[cfg(test)]

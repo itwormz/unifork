@@ -16,6 +16,8 @@
   import Select from "../ui/Select.svelte";
   import AddressList from "./AddressList.svelte";
   import DnsNow from "./DnsNow.svelte";
+  import OverlapNotice from "./OverlapNotice.svelte";
+  import { overlapsOf } from "../lib/model/overlaps";
 
   interface Props {
     model: Model;
@@ -26,8 +28,10 @@
     api?: Pick<typeof realApi, "previewDestination" | "saveRouting" | "revertDestination">;
     /** The model changed on the server: read it again. */
     onchanged: () => Promise<boolean> | void;
+    /** Open another object: the other side of an overlap. */
+    onopen?: (key: string) => void;
   }
-  let { model, entry, d, link, api = realApi, onchanged }: Props = $props();
+  let { model, entry, d, link, api = realApi, onchanged, onopen }: Props = $props();
 
   const groupName = (id: number) => model.groups.map(current).find((g) => g?.id === id)?.name ?? t("common.number", { id });
   const exitOf = (id: string) => model.exits.find((e) => e.id === id);
@@ -108,6 +112,9 @@
 </script>
 
 {#if d.read_only}<p class="hint">{t("dest.readOnly", { reason: d.read_only })}</p>{/if}
+{#each overlapsOf(model, d.id) as overlap (`${overlap.a}:${overlap.b}`)}
+  <OverlapNotice {model} {overlap} id={d.id} {onopen} />
+{/each}
 <Section>
   <KeyValue label={t("common.type")} value={t(`dest.kind.${d.kind}`)} />
   {#if source}<KeyValue label={t("bottom.source")} items={source} />{/if}

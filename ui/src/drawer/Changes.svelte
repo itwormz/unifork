@@ -5,6 +5,7 @@
   import { reportHeld } from "../lib/shell/held.svelte";
   import { plural, t, words, type Wording } from "../lib/i18n";
   import { destinationName, destinationTitles } from "../lib/model/model";
+  import { overlapsOf, planLine } from "../lib/model/overlaps";
   import {
     actionText,
     canApply,
@@ -183,6 +184,11 @@
         {#if it.kill_switch && it.action !== "delete"}
           <div class="meta">{t("queue.killSwitchNote")}</div>
         {/if}
+        {#if object?.kind === "destination" && it.action !== "delete"}
+          {#each overlapsOf(model, object.id) as overlap (`${overlap.a}:${overlap.b}`)}
+            <div class="overlap">{planLine(model, overlap, object.id)}</div>
+          {/each}
+        {/if}
         {#if done}
           <ItemResult item={done} />
         {:else if it.needs_confirmation}
@@ -297,6 +303,7 @@
   }
   .badge,
   .blocked,
+  .overlap,
   .warn {
     color: var(--warning);
   }

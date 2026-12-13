@@ -44,3 +44,10 @@ test("unknown_or_old_event_keeps_the_server_text", () => {
   // A variant whose wording needs a param the event lacks.
   expect(eventText(event("router_lost", {}), model())).toBe("server text");
 });
+
+test("overlap_event_names_the_likely_winner", () => {
+  const forecast = event("overlap", { name: "Видео", other: "Офис", winner: "Офис", variant: "forecast", why: "device_over_network" });
+  expect(eventText(forecast, model())).toBe("«Видео» пересекается с «Офис»: вероятно, сработает «Офис»");
+  const unknown = event("overlap", { name: "Видео", other: "Офис", variant: "unknown" });
+  expect(eventText(unknown, model())).toBe("«Видео» пересекается с «Офис»: какое правило сработает, решает роутер");
+});

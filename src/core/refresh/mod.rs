@@ -10,7 +10,6 @@ use serde::Serialize;
 use super::settings::refresh::{load_settings, save_settings, validate};
 use super::{
     CoreError, Service, SyncReport,
-    guard::{Candidate, GuardContext, guard, sharp_change},
     plan::EffectiveModel,
     reason::Reason,
     source::{SourceConfig, aggregate, parse_list},
@@ -20,9 +19,10 @@ use crate::{
     driver::{RouterDriver, RouterState},
     fetch::Fetcher,
     model::{
-        AddressEntry, AddressValue, Destination, DestinationId, DestinationKind, DomainMoved,
-        DropReason, Dropped, IpNet, Members, NewResolution, Origin, RefreshSettings, RefreshStatus,
-        Resolution, ResolutionId, ResolutionStatus, Timestamp,
+        AddressEntry, AddressValue, Candidate, Destination, DestinationId, DestinationKind,
+        DomainMoved, DropReason, Dropped, GuardContext, IpNet, Members, NewResolution, Origin,
+        RefreshSettings, RefreshStatus, Resolution, ResolutionId, ResolutionStatus, Timestamp,
+        guard, sharp_change,
     },
     store::{Repo, StoreError},
 };

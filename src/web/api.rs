@@ -27,6 +27,7 @@ use super::{
 use crate::{
     core::{
         CoreError, destinations_in_group,
+        overlap::{self, Overlap},
         plan::{DestinationEntry, EffectiveModel},
         refresh::is_stale,
         settings::refresh::load_settings,
@@ -290,6 +291,8 @@ struct ModelView<'a> {
     networks: &'a [RouterNetwork],
     clients: &'a [RouterClient],
     capabilities: Capabilities,
+    /// Destinations that catch the same traffic for different exits, drafts applied.
+    overlaps: Vec<Overlap>,
     /// Entities with a draft.
     pending: usize,
     persistent: bool,
@@ -412,6 +415,7 @@ async fn model<D: RouterDriver, F: Fetcher>(State(app): AppState<D, F>) -> ApiRe
         networks: &state.networks,
         clients: &state.clients,
         capabilities: app.core().driver().capabilities(),
+        overlaps: overlap::of_effective(&model, &state.clients),
         pending,
         persistent: app.core().persistent(),
     };

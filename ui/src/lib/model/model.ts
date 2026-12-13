@@ -22,6 +22,8 @@ export type CardView = {
   draft: boolean;
   tone: Tone;
   badges: string[];
+  /** Warnings shown as badges of their own colour: an overlap with another destination. */
+  alerts?: string[];
   /** Left stripe: the colour of the card's exit; `null` for none. */
   color: string | null;
 };
@@ -211,6 +213,7 @@ function destinationCard(m: Model, entry: DestinationEntry, d: Destination, v: R
     draft,
     tone: f?.stale || f?.last_error ? "warn" : tone,
     badges,
+    alerts: m.overlaps.some((o) => o.a === d.id || o.b === d.id) ? [t("badge.overlap")] : [],
     color,
   };
 }

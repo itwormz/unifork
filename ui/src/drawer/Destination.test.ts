@@ -6,6 +6,7 @@ import { current } from "../lib/model/model";
 import { routingLock } from "../lib/model/savelock.svelte";
 import type { AddressEntry, ApplyItemView, Destination, Model, Preview, RefreshView, VersionDetail, VersionSummary } from "../lib/server/types";
 import DestinationOverview from "./DestinationOverview.svelte";
+import { overlapping } from "../../tests/fixtures/overlap";
 import DestinationSettings from "./DestinationSettings.svelte";
 import DomainCheck from "../components/DomainCheck.svelte";
 
@@ -482,6 +483,24 @@ const mountOverview = (m: Model = model(), id = 1) => {
   return { api, onchanged };
 };
 const control = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+
+test("overview_tells_each_overlap_and_opens_the_other_side", async () => {
+  const m = overlapping();
+  const entry = m.destinations.find((s) => current(s)?.id === 3)!;
+  const onopen = vi.fn();
+  render(DestinationOverview, { model: m, entry, d: current(entry)!, api: fakeApi(), onchanged: vi.fn(), onopen } as never);
+  const note = screen.getByRole("note");
+  expect(within(note).getByText("Пересекается с «Офис»")).toBeTruthy();
+  expect(within(note).getByText("Laptop — здесь через сеть LAN, там как устройство")).toBeTruthy();
+  expect(within(note).getByText(/UniFi не гарантирует порядок правил/)).toBeTruthy();
+  await fireEvent.click(within(note).getByRole("button", { name: "Открыть «Офис»" }));
+  expect(onopen).toHaveBeenCalledWith("destination:1");
+});
+
+test("overview_without_overlaps_has_no_notice", () => {
+  mountOverview(model(), 3);
+  expect(screen.queryByRole("note")).toBeNull();
+});
 
 test("overview_lists_each_domain_on_its_line_and_the_update_time_apart", () => {
   const m = model();

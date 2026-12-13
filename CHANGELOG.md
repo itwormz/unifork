@@ -7,6 +7,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Overlap warnings: when two destinations send the same devices' traffic for the same addresses through different exits, the map marks both, the destination overview shows who, what and where it is likely to go, and the plan warns before applying. UniFi does not document which rule wins, so the forecast follows the observed order (a device rule over a network rule, addresses over domains) and says so; for equal rules it says the router decides. Each new overlap of applied rules is written to the journal once.
+
 ### Changed
 
 - English is the default language: the interface opens in Russian only for a Russian browser, and the server writes its journal, logs, plan titles and messages in English. The journal is shown in the interface's language; entries written before this release keep their Russian text.

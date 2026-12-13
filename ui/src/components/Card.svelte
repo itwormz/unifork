@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { CardView } from "../lib/model/model";
+  import Icon from "../ui/Icon.svelte";
 
   interface Props {
     card: CardView;
@@ -40,8 +41,9 @@
     <strong>{card.title}</strong>
     <small>{card.subtitle}</small>
     {#if card.detail}<small class="detail">{card.detail}</small>{/if}
-    {#if card.badges.length}
+    {#if card.badges.length || card.alerts?.length}
       <span class="badges">
+        {#each card.alerts ?? [] as alert (alert)}<span class="badge alert"><Icon name="warning" size={12} />{alert}</span>{/each}
         {#each card.badges as badge (badge)}<span class="badge">{badge}</span>{/each}
       </span>
     {/if}
@@ -141,8 +143,15 @@
     font-weight: 650;
     background: var(--seg);
   }
-  .warn .badge {
+  .warn .badge,
+  .badge.alert {
     color: var(--warning);
+  }
+  .badge.alert {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    background: var(--warn-card);
   }
   .routes {
     display: none;

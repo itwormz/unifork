@@ -3,9 +3,9 @@
 pub mod apply;
 pub mod events;
 pub mod failover;
-pub mod guard;
 pub mod import;
 pub mod ipcheck;
+pub mod overlap;
 pub mod plan;
 pub mod reason;
 pub mod refresh;
