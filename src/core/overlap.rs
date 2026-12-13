@@ -145,7 +145,17 @@ pub fn of_effective(model: &EffectiveModel, state: &RouterState) -> Vec<Overlap>
         .values()
         .filter_map(|entry| {
             let destination = entry.stored.effective()?;
-            let exit = desired_exit(destination, live_rule(state, entry), state);
+            let live = live_rule(state, entry);
+            let tracked = matches!(
+                destination.kind,
+                DestinationKind::Domains | DestinationKind::List
+            );
+            // A new tracked rule is written with its first Current version,
+            // as the plan does; until then it catches nothing.
+            if tracked && entry.resolved.is_none() && live.is_none() {
+                return None;
+            }
+            let exit = desired_exit(destination, live, state);
             Side::of(destination, &entry.addresses, entry.resolved.as_ref(), exit)
         })
         .collect();
@@ -983,6 +993,34 @@ mod tests {
                 assert_eq!(overlaps.len(), 1);
                 assert_eq!(overlaps[0].domains, ["video.example.com"]);
             }
+        }
+
+        #[test]
+        fn a_new_tracked_rule_catches_nothing_before_its_first_version() {
+            let mut waiting = entry(
+                destination(2, DestinationKind::Domains, 2, "wan"),
+                &[],
+                None,
+            );
+            waiting.resolved = None;
+            waiting.addresses = vec![AddressEntry {
+                value: AddressValue::parse("203.0.113.1").unwrap(),
+                origin: Origin::Manual,
+                comment: String::new(),
+                first_seen: 0,
+                last_confirmed: 0,
+                watch_domain: None,
+            }];
+            let model = model_of(vec![
+                entry(
+                    destination(1, DestinationKind::Domains, 1, "wg"),
+                    &["203.0.113.1"],
+                    None,
+                ),
+                waiting,
+            ]);
+
+            assert_eq!(of_effective(&model, &state(Vec::new())), []);
         }
 
         #[test]
