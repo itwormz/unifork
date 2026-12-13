@@ -64,9 +64,9 @@ def main(images):
                         ["docker", "run", "--rm", "--network=host", "--read-only",
                          "--cap-drop=ALL", "--security-opt=no-new-privileges",
                          "--mount", f"type=bind,src={ca},dst=/fixture.pem,readonly",
-                         "-e", f"UNIFORK_URL=https://127.0.0.1:{server.server_port}",
-                         "-e", "UNIFORK_SITE=default", "-e", "UNIFORK_TOKEN=fixture-token",
-                         "-e", "UNIFORK_CA_FILE=/fixture.pem", image, "check"],
+                         "-e", f"UNIFORK_CONTROLLER_URL=https://127.0.0.1:{server.server_port}",
+                         "-e", "UNIFORK_SITE=default", "-e", "UNIFORK_CONTROLLER_API_KEY=fixture-token",
+                         "-e", "UNIFORK_CONTROLLER_CA_FILE=/fixture.pem", image, "check"],
                         check=True, capture_output=True, text=True,
                     )
                     expected = "PBR: 2 (1 enabled); WAN: 1; VPN clients: 1"

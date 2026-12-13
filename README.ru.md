@@ -62,8 +62,8 @@ UniFork показывает на одной карте, какие устрой
 3. Создайте `unifork.env` с тремя значениями:
 
    ```sh
-   UNIFORK_URL=https://192.0.2.1
-   UNIFORK_TOKEN=ваш-ключ-api
+   UNIFORK_CONTROLLER_URL=https://192.0.2.1
+   UNIFORK_CONTROLLER_API_KEY=ваш-ключ-api
    UNIFORK_ADMIN_PASSWORD_HASH=$argon2id$v=19$m=19456,t=2,p=1$…
    ```
 
@@ -127,8 +127,8 @@ UniFork читает настройки из переменных окружен
 
 | Переменная | По умолчанию | Назначение |
 | --- | --- | --- |
-| `UNIFORK_URL` | обязательная | Адрес шлюза, только `https://`. |
-| `UNIFORK_TOKEN` | обязательная | Ключ API UniFi. |
+| `UNIFORK_CONTROLLER_URL` | обязательная | Адрес шлюза, только `https://`. |
+| `UNIFORK_CONTROLLER_API_KEY` | обязательная | Ключ API UniFi. |
 | `UNIFORK_ADMIN_PASSWORD_HASH` | обязательная | Хеш пароля для входа из `unifork hash-password`. Пароль — не короче 12 символов. |
 | `UNIFORK_CONTROLLER_FINGERPRINT` | — | Отпечаток SHA-256 самоподписанного сертификата шлюза. Нужное значение UniFork пишет в журнал. |
 | `UNIFORK_SITE` | `default` | Сайт UniFi. |
@@ -136,7 +136,7 @@ UniFork читает настройки из переменных окружен
 | `UNIFORK_BIND` | `0.0.0.0:4188` | Адрес и порт. |
 | `UNIFORK_TLS` | `on` | `off` — обычный HTTP для обратного прокси, который сам держит TLS. |
 | `UNIFORK_TLS_CERT`, `UNIFORK_TLS_KEY` | — | Свой сертификат и ключ PEM вместо самоподписанного. |
-| `UNIFORK_CA_FILE` | — | Удостоверяющий центр PEM, подписавший сертификат шлюза, вместо отпечатка. |
+| `UNIFORK_CONTROLLER_CA_FILE` | — | Удостоверяющий центр PEM, подписавший сертификат шлюза, вместо отпечатка. |
 | `UNIFORK_DATA_DIR` | `/var/lib/unifork` | База, резервные копии, ключ сессий и сертификат. |
 
 ## 🔒 Безопасность

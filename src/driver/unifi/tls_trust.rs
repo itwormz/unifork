@@ -148,7 +148,9 @@ pub(super) fn client_config(
     pinned: Option<Fingerprint>,
 ) -> Result<ClientConfig, super::Error> {
     if ca.is_some() && pinned.is_some() {
-        return Err(format!("set either UNIFORK_CA_FILE or {FINGERPRINT_VARIABLE}").into());
+        return Err(
+            format!("set either UNIFORK_CONTROLLER_CA_FILE or {FINGERPRINT_VARIABLE}").into(),
+        );
     }
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let chain = match pinned {
@@ -176,7 +178,7 @@ fn chain_verifier(
     if let Some(ca) = ca {
         let extra = rustls_pemfile::certs(&mut &*ca).collect::<Result<Vec<_>, _>>()?;
         if extra.is_empty() {
-            return Err("UNIFORK_CA_FILE contains no certificates".into());
+            return Err("UNIFORK_CONTROLLER_CA_FILE contains no certificates".into());
         }
         for certificate in extra {
             roots.add(certificate)?;

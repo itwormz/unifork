@@ -33,7 +33,7 @@ pub struct Config {
 
 impl Config {
     pub fn new(url: &str, site: &str, token: &str) -> Result<Self, Error> {
-        let url = Url::parse(url).map_err(|_| "invalid UNIFORK_URL")?;
+        let url = Url::parse(url).map_err(|_| "invalid UNIFORK_CONTROLLER_URL")?;
         if url.scheme() != "https"
             || url.host().is_none()
             || !url.username().is_empty()
@@ -42,7 +42,7 @@ impl Config {
             || url.query().is_some()
             || url.fragment().is_some()
         {
-            return Err("UNIFORK_URL must be an HTTPS origin".into());
+            return Err("UNIFORK_CONTROLLER_URL must be an HTTPS origin".into());
         }
         if site.is_empty()
             || !site
@@ -52,9 +52,10 @@ impl Config {
             return Err("UNIFORK_SITE must be a UniFi internal site name".into());
         }
         if token.trim().is_empty() {
-            return Err("UNIFORK_TOKEN is empty".into());
+            return Err("UNIFORK_CONTROLLER_API_KEY is empty".into());
         }
-        let mut token = HeaderValue::from_str(token).map_err(|_| "invalid UNIFORK_TOKEN")?;
+        let mut token =
+            HeaderValue::from_str(token).map_err(|_| "invalid UNIFORK_CONTROLLER_API_KEY")?;
         token.set_sensitive(true);
         Ok(Self {
             url,
@@ -64,12 +65,27 @@ impl Config {
     }
 
     pub fn from_env() -> Result<Self, Error> {
-        let url = std::env::var("UNIFORK_URL").map_err(|_| "UNIFORK_URL is required")?;
+        let url = renamed_var("UNIFORK_CONTROLLER_URL", "UNIFORK_URL")
+            .ok_or("UNIFORK_CONTROLLER_URL is required")?;
         // A gateway that was never given a second site calls its site `default`.
         let site = std::env::var("UNIFORK_SITE").unwrap_or_else(|_| "default".into());
-        let token = std::env::var("UNIFORK_TOKEN").map_err(|_| "UNIFORK_TOKEN is required")?;
+        let token = renamed_var("UNIFORK_CONTROLLER_API_KEY", "UNIFORK_TOKEN")
+            .ok_or("UNIFORK_CONTROLLER_API_KEY is required")?;
         Self::new(&url, &site, &token)
     }
+}
+
+/// A variable by its name, or by the name it had up to 0.0.2, with a warning.
+pub fn renamed_var(name: &str, old: &str) -> Option<String> {
+    renamed(name, old, |key| std::env::var(key).ok())
+}
+
+fn renamed(name: &str, old: &str, var: impl Fn(&str) -> Option<String>) -> Option<String> {
+    var(name).or_else(|| {
+        let value = var(old)?;
+        eprintln!("{old} is renamed to {name}; the old name will stop working in a later release");
+        Some(value)
+    })
 }
 
 /// An error and its causes on one line. reqwest's own message stops at
@@ -321,6 +337,25 @@ impl RouterDriver for UniFi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renamed_variable_prefers_the_new_name_and_falls_back_to_the_old() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |key: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map(|(_, v)| v.to_string())
+            }
+        };
+        let both = env(&[("NEW", "new"), ("OLD", "old")]);
+        assert_eq!(renamed("NEW", "OLD", both).as_deref(), Some("new"));
+        assert_eq!(
+            renamed("NEW", "OLD", env(&[("OLD", "old")])).as_deref(),
+            Some("old")
+        );
+        assert_eq!(renamed("NEW", "OLD", env(&[])), None);
+    }
 
     #[test]
     fn network_application_info_supplies_controller_version() {

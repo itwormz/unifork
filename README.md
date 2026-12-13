@@ -62,8 +62,8 @@ UniFork shows on one map which devices go to which destinations and through whic
 3. Create `unifork.env` with three values:
 
    ```sh
-   UNIFORK_URL=https://192.0.2.1
-   UNIFORK_TOKEN=your-api-key
+   UNIFORK_CONTROLLER_URL=https://192.0.2.1
+   UNIFORK_CONTROLLER_API_KEY=your-api-key
    UNIFORK_ADMIN_PASSWORD_HASH=$argon2id$v=19$m=19456,t=2,p=1$…
    ```
 
@@ -127,8 +127,8 @@ UniFork reads its settings from environment variables: `unifork.env` for Docker,
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `UNIFORK_URL` | required | Gateway address, `https://` only. |
-| `UNIFORK_TOKEN` | required | UniFi API key. |
+| `UNIFORK_CONTROLLER_URL` | required | Gateway address, `https://` only. |
+| `UNIFORK_CONTROLLER_API_KEY` | required | UniFi API key. |
 | `UNIFORK_ADMIN_PASSWORD_HASH` | required | Hash of the sign-in password from `unifork hash-password`. The password needs at least 12 characters. |
 | `UNIFORK_CONTROLLER_FINGERPRINT` | — | SHA-256 fingerprint of the gateway's self-signed certificate. UniFork logs the value to set. |
 | `UNIFORK_SITE` | `default` | UniFi site. |
@@ -136,7 +136,7 @@ UniFork reads its settings from environment variables: `unifork.env` for Docker,
 | `UNIFORK_BIND` | `0.0.0.0:4188` | Listen address and port. |
 | `UNIFORK_TLS` | `on` | `off` serves plain HTTP for a reverse proxy that terminates TLS. |
 | `UNIFORK_TLS_CERT`, `UNIFORK_TLS_KEY` | — | Your own PEM certificate and key instead of the self-signed one. |
-| `UNIFORK_CA_FILE` | — | PEM CA that signed the gateway certificate, instead of the fingerprint. |
+| `UNIFORK_CONTROLLER_CA_FILE` | — | PEM CA that signed the gateway certificate, instead of the fingerprint. |
 | `UNIFORK_DATA_DIR` | `/var/lib/unifork` | Database, backups, session key and certificate. |
 
 ## 🔒 Security
