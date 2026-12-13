@@ -58,6 +58,16 @@ test("a_choice_about_an_older_look_rereads_the_model", async () => {
   expect(onchanged).toHaveBeenCalledTimes(1);
 });
 
+test("a_reread_that_fails_is_not_told_as_new_data", async () => {
+  const { api, onchanged } = mount();
+  api.keepHandEdit.mockRejectedValueOnce(new ApiError(409, "conflict"));
+  onchanged.mockResolvedValueOnce(false);
+  await fireEvent.click(screen.getByRole("button", { name: "Оставить 5 IP" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Правило на роутере уже изменилось, а новые данные загрузить не удалось: обновите страницу",
+  );
+});
+
 test("a_refusal_stays_with_its_destination", async () => {
   const api = { keepHandEdit: vi.fn(async () => {}), restoreHandEdit: vi.fn(async () => {}) };
   api.restoreHandEdit.mockRejectedValueOnce(new ApiError(422, "the router refused"));

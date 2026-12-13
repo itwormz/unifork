@@ -17,7 +17,7 @@ use crate::{
     core::{
         CoreError, ItemResult, Service,
         events::{self, kind},
-        import::{import_new_rules, joinable_groups, rule_name},
+        import::{import_new_rules, is_placeholder, joinable_groups, rule_name},
         ipcheck::CHECK_RULE,
         plan::{
             DestinationEntry, EffectiveModel, hand_edit, normalized, rule_names, sources_of,
@@ -28,7 +28,7 @@ use crate::{
     fetch::Fetcher,
     model::{
         AddressEntry, AddressValue, Destination, DestinationId, DestinationKind, Group, GroupId,
-        Level, Members, Origin, RuleId, Timestamp,
+        Level, Members, Origin, Resolution, ResolutionId, RuleId, Timestamp,
     },
     store::{Draft, Entity, Repo, StoreError},
 };
@@ -81,17 +81,23 @@ pub struct HandEdit {
     /// Some of the tracked addresses the router lacks, and how many there are.
     removed: Vec<String>,
     removed_count: usize,
-    /// The router rule's revision the edit was seen in: Keep and Restore act
-    /// on this edit only, not on a later one the user has not seen.
+    /// The look the edit was shown in, as one token: Keep and Restore act on
+    /// this edit only, not on a later one of the rule or of tracking.
     revision: String,
+    /// The rule's revision on the router.
+    #[serde(skip)]
+    pub(super) rule_revision: String,
+    /// The tracked version shown, which Restore writes.
+    #[serde(skip)]
+    pub(super) tracked: ResolutionId,
 }
 
 impl HandEdit {
     fn new(
         router: Vec<AddressValue>,
         tracked: &[AddressValue],
-        tracked_at: Timestamp,
-        revision: String,
+        version: &Resolution,
+        rule_revision: String,
     ) -> HandEdit {
         let (on_router, by_tracking): (BTreeSet<_>, BTreeSet<_>) =
             (router.iter().collect(), tracked.iter().collect());
@@ -106,12 +112,14 @@ impl HandEdit {
             router_count: on_router.len(),
             tracked_count: by_tracking.len(),
             router,
-            tracked_at,
+            tracked_at: version.created_at,
             added,
             added_count,
             removed,
             removed_count,
-            revision,
+            revision: format!("{rule_revision}#{}", version.id.0),
+            rule_revision,
+            tracked: version.id,
         }
     }
 }
@@ -248,7 +256,7 @@ fn target_drift(
             Some(HandEdit::new(
                 values.to_vec(),
                 &tracked,
-                current.created_at,
+                current,
                 live.revision.clone(),
             ))
         }
@@ -270,9 +278,19 @@ fn target_drift(
 /// Rules no destination links to and no destination would link to on its next
 /// apply (R18), UniFork's own check rule aside.
 fn new_rules(model: &EffectiveModel, state: &RouterState) -> Vec<RouterRule> {
+    // A placeholder's rule whose sources UniFork reads now is imported again,
+    // into the placeholder.
+    let readable = |e: &DestinationEntry| {
+        e.stored.applied.as_ref().is_some_and(is_placeholder)
+            && e.rule_id
+                .as_ref()
+                .and_then(|id| live_rule(state, id))
+                .is_some_and(|rule| nameable(&rule.sources))
+    };
     let linked: BTreeSet<&RuleId> = model
         .destinations
         .values()
+        .filter(|e| !readable(e))
         .filter_map(|e| e.rule_id.as_ref())
         .collect();
     // A destination already linked takes no other rule by its name.
@@ -721,6 +739,8 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
     ) -> Result<(), CoreError> {
         let _guard = self.lock_write().await;
         let state = self.driver.read_state().await?;
+        // The look is newer than the cached one, whatever the choice comes to.
+        self.refresh();
         let name = self
             .store
             .write(move |repo| {
@@ -735,14 +755,20 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 let Some(old) = entry.stored.applied.clone() else {
                     return Ok(Kept::NoEdit);
                 };
-                // Known entries keep the domain they came from.
-                let known: Vec<AddressEntry> =
-                    [&entry.resolved, &entry.applied_resolved, &entry.synced]
-                        .into_iter()
-                        .flatten()
-                        .flat_map(|v| v.entries.iter().cloned())
-                        .chain(entry.applied_addresses.iter().cloned())
-                        .collect();
+                // Known entries keep what they were: a typed address its note,
+                // a resolved one the domain it came from.
+                let resolved = [&entry.applied_resolved, &entry.synced, &entry.resolved];
+                let known: Vec<AddressEntry> = entry
+                    .applied_addresses
+                    .iter()
+                    .cloned()
+                    .chain(
+                        resolved
+                            .into_iter()
+                            .flatten()
+                            .flat_map(|v| v.entries.iter().cloned()),
+                    )
+                    .collect();
                 let mut new = old.clone();
                 new.kind = DestinationKind::Addresses;
                 new.domains.clear();
@@ -783,18 +809,23 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
     ) -> Result<(), CoreError> {
         let _guard = self.lock_write().await;
         let state = self.driver.read_state().await?;
-        let (edited, name) = self
+        // The look is newer than the cached one, whatever the choice comes to.
+        self.refresh();
+        let (edit, name) = self
             .store
             .read(move |repo| {
                 let model = EffectiveModel::load(repo)?;
                 let name = model.name_of(&object(id)).unwrap_or_default();
-                Ok((Drift::of(&model, &state).hand_edits.contains_key(&id), name))
+                Ok((Drift::of(&model, &state).hand_edits.remove(&id), name))
             })
             .await?;
-        if !edited {
+        let Some(edit) = edit else {
             return Err(CoreError::NoHandEdit);
+        };
+        if edit.revision != revision {
+            return Err(CoreError::Driver(DriverError::Conflict));
         }
-        let report = self.sync_locked(id, Some(&revision)).await;
+        let report = self.sync_locked(id, Some(&edit)).await;
         self.refresh();
         let report = report?;
         match report.items.first().map(|(_, result)| result) {
@@ -835,8 +866,8 @@ mod tests {
         core::{
             plan::EffectiveModel,
             sync::tests::{
-                LATER, NOW, TestService, answer, applied_once, apply_all, manual, members, refresh,
-                rule_id, rule_of, service, set, setup, sites, targets, value,
+                LATER, NOW, TestService, answer, answer_for, applied_once, apply_all, manual,
+                members, refresh, rule_id, rule_of, service, set, setup, sites, targets, value,
             },
         },
         driver::{RouterDriver, fake::FakeOp},
@@ -1151,6 +1182,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_rule_whose_sources_become_readable_takes_its_placeholder() {
+        let service = service();
+        let d = fixed(&service).await;
+        made_from(&service, d, |r| {
+            r.name = "Unknown sources".into();
+            r.sources = Members::Some {
+                networks: Default::default(),
+                devices: Default::default(),
+            };
+        })
+        .await;
+        look(&service, NOW).await;
+        let placeholder = named(&service, "Unknown sources").await.remove(0);
+        let rule = service
+            .driver()
+            .state()
+            .rules
+            .into_iter()
+            .find(|r| r.name == "Unknown sources")
+            .and_then(|r| r.id)
+            .unwrap();
+
+        service
+            .driver()
+            .external_edit(&rule, |r| r.sources = members(&["lan"]));
+        look(&service, NOW + 10).await;
+
+        let found = named(&service, "Unknown sources").await;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, placeholder.id, "the same destination");
+        assert_eq!(found[0].read_only, None);
+        assert_eq!(
+            found[0].groups,
+            BTreeSet::from([GroupId(1)]),
+            "joins the LAN group"
+        );
+        assert!(service.plan(NOW + 10).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_rule_named_like_a_linked_destination_is_imported() {
         let service = service();
         let d = fixed(&service).await;
@@ -1350,6 +1421,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn keeping_a_hand_edit_keeps_the_note_of_a_typed_address() {
+        let service = service();
+        let mut typed = manual(&["192.0.2.1"]);
+        typed[0].comment = "mine".into();
+        let (d, _) = setup(&service, typed, &["lan"]).await;
+        answer(&service, &["192.0.2.1"]);
+        refresh(&service, d, NOW).await;
+        apply_all(&service).await;
+        look(&service, NOW).await;
+        let rule = rule_id(&service, d).await;
+        service.driver().external_edit(&rule, |r| {
+            r.target = RuleTarget::Addresses {
+                values: vec![value("192.0.2.1"), value("203.0.113.9")],
+                ports: Ports::default(),
+            };
+        });
+        let revision = shown(&service, d).await;
+
+        service.keep_hand_edit(d, revision, NOW + 10).await.unwrap();
+
+        let model = model(&service).await;
+        let kept = model.destinations[&d]
+            .applied_addresses
+            .iter()
+            .find(|e| e.value == value("192.0.2.1"))
+            .unwrap()
+            .clone();
+        assert_eq!(kept.comment, "mine");
+        assert_eq!(kept.origin, Origin::Manual);
+    }
+
+    #[tokio::test]
     async fn restoring_tracking_writes_the_tracked_addresses_back() {
         let service = service();
         let d = hand_edited(&service).await;
@@ -1428,6 +1531,59 @@ mod tests {
         assert_eq!(targets(&rule), set(&["192.0.2.1"]));
         assert!(matches!(&rule.target, RuleTarget::Addresses { ports, .. } if *ports == web));
         assert_eq!(rule.name, "Renamed by hand");
+    }
+
+    #[tokio::test]
+    async fn a_choice_about_an_older_tracked_version_is_a_conflict() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let seen = shown(&service, d).await;
+        // A new answer becomes Current; the router keeps the hand edit.
+        answer(&service, &["192.0.2.2"]);
+        refresh(&service, d, LATER).await;
+        let writes = service.driver().write_attempts();
+
+        let result = service.restore_tracking(d, seen, LATER).await;
+
+        assert!(matches!(
+            result,
+            Err(CoreError::Driver(DriverError::Conflict))
+        ));
+        assert_eq!(service.driver().write_attempts(), writes);
+        let edit = hand_edits(&model(&service).await, &service.driver().state())
+            .remove(&d)
+            .expect("still waiting");
+        assert_eq!(
+            edit.tracked_count, 1,
+            "the notice now shows the new version"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_choice_lets_the_model_show_the_router_anew() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let seen = shown(&service, d).await;
+        let rule = rule_id(&service, d).await;
+        let cached = service.state(LATER).await.unwrap();
+        service
+            .driver()
+            .external_edit(&rule, |r| r.name = "Moved".into());
+
+        assert!(
+            service
+                .keep_hand_edit(d, seen.clone(), LATER)
+                .await
+                .is_err()
+        );
+        let after_keep = service.state(LATER).await.unwrap();
+        assert_ne!(after_keep, cached, "Keep's refusal drops the cached look");
+
+        service
+            .driver()
+            .external_edit(&rule, |r| r.name = "Moved again".into());
+        assert!(service.restore_tracking(d, seen, LATER).await.is_err());
+        assert_ne!(service.state(LATER).await.unwrap(), after_keep);
     }
 
     #[tokio::test]
@@ -1545,6 +1701,43 @@ mod tests {
         let edits = hand_edits(&model(&service).await, &service.driver().state());
 
         assert!(edits.contains_key(&d), "the router still holds the edit");
+    }
+
+    #[tokio::test]
+    async fn a_draft_the_hand_edit_already_matches_keeps_syncing() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        // New domains that resolve to exactly the router's list.
+        answer_for(&service, "other.example", &["192.0.2.1", "203.0.113.9"]);
+        let mut draft = applied(&service, d).await;
+        draft.domains = vec!["other.example".into()];
+        service
+            .store()
+            .write(move |repo| repo.save_destination_draft(Some(d), draft, Vec::new()))
+            .await
+            .unwrap();
+        refresh(&service, d, LATER).await;
+        let writes = service.driver().write_attempts();
+        service.plan(LATER).await.unwrap();
+        let report = service.apply(&BTreeSet::new(), LATER).await.unwrap();
+        assert!(
+            report.items.iter().all(|(_, r)| *r == ItemResult::Applied),
+            "{report:?}"
+        );
+        assert_eq!(
+            service.driver().write_attempts(),
+            writes,
+            "the router already matches"
+        );
+
+        // The next answer of the new domains reaches the router on its own.
+        answer_for(&service, "other.example", &["192.0.2.1", "198.51.100.4"]);
+        refresh(&service, d, LATER + 1000).await;
+
+        assert_eq!(
+            targets(&rule_of(&service, d).await),
+            set(&["192.0.2.1", "198.51.100.4"])
+        );
     }
 
     #[tokio::test]

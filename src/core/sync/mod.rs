@@ -68,12 +68,12 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         result
     }
 
-    /// `over_hand_edit`: the user chose to write the Current version over the
-    /// hand edit seen in this rule revision.
+    /// `over_hand_edit`: the user chose to write the tracked version shown
+    /// over the hand edit, as the rule was then; a later look is a conflict.
     async fn sync_locked(
         &self,
         id: DestinationId,
-        over_hand_edit: Option<&str>,
+        over_hand_edit: Option<&HandEdit>,
     ) -> Result<SyncReport, CoreError> {
         let model = self.store.read(EffectiveModel::load).await?;
         let Some(entry) = model.destinations.get(&id).filter(|e| written(e)) else {
@@ -89,13 +89,19 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         let Some(current) = current else {
             return Ok(SyncReport::default());
         };
+        if over_hand_edit.is_some_and(|edit| edit.tracked != current.id) {
+            // Tracking moved on since the notice: show the new one first.
+            let items = vec![(id, ItemResult::Conflict)];
+            return Ok(SyncReport { items });
+        }
         if over_hand_edit.is_none() && is_dirty(&model, entry) {
             let items = vec![(id, ItemResult::Skipped(vec![Reason::Draft]))];
             return Ok(SyncReport { items });
         }
         let state = self.driver.read_state().await?;
         let caps = self.driver.capabilities();
-        let result = match step(&model, &state, &caps, entry, current, over_hand_edit) {
+        let over = over_hand_edit.map(|edit| edit.rule_revision.as_str());
+        let result = match step(&model, &state, &caps, entry, current, over) {
             Step::Skip(reason) => ItemResult::Skipped(vec![reason]),
             Step::Moved => ItemResult::Conflict,
             Step::Record => record(&self.store, id, current.id).await,
@@ -193,6 +199,10 @@ fn step(
     let Some(live) = state.rules.iter().find(|r| r.id.as_ref() == Some(rule_id)) else {
         return Step::Skip(Reason::ChangedOnRouter);
     };
+    // A choice about an older look of the rule is told before anything else.
+    if over_hand_edit.is_some_and(|revision| live.revision != revision) {
+        return Step::Moved;
+    }
     let exit: Option<ExitId> = if destination.exits.contains(&live.exit) {
         Some(live.exit.clone())
     } else {
@@ -210,10 +220,7 @@ fn step(
     if let Some(reason) = over_limit(&desired.target, caps) {
         return Step::Skip(reason);
     }
-    if let Some(revision) = over_hand_edit {
-        if live.revision != revision {
-            return Step::Moved;
-        }
+    if over_hand_edit.is_some() {
         // Only the addresses go back: whatever else the rule holds now is
         // drift's to take in.
         let (RuleTarget::Addresses { ports, .. }, RuleTarget::Addresses { values, .. }) =
@@ -395,7 +402,7 @@ mod tests {
         answer_for(service, DOMAIN, ips);
     }
 
-    fn answer_for(service: &TestService, domain: &str, ips: &[&str]) {
+    pub(super) fn answer_for(service: &TestService, domain: &str, ips: &[&str]) {
         let ips = ips.iter().map(|i| ip(i)).collect();
         service.fetcher.set_lookup(domain, Ok((ips, 600)));
     }

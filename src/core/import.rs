@@ -7,7 +7,7 @@ use crate::{
     driver::{RouterRule, RouterState, RuleTarget},
     model::{
         AddressEntry, Destination, DestinationId, DestinationKind, Group, GroupId, Members, Origin,
-        Ports, Timestamp, validate_name,
+        Ports, RuleId, Timestamp, validate_name,
     },
     store::{Draft, Entity, Repo, Store, StoreError},
 };
@@ -69,6 +69,24 @@ pub(super) fn import_new_rules(
     Ok(import_rules(repo, rules, now, groups, numbered)?.1)
 }
 
+/// Whether `destination` stands for a rule whose sources UniFork could not read.
+pub(super) fn is_placeholder(destination: &Destination) -> bool {
+    destination.read_only.as_deref() == Some(UNKNOWN_SOURCES)
+}
+
+/// The placeholder destination linked to `rule`, if any.
+fn placeholder_of(repo: &Repo, rule: &RuleId) -> Result<Option<DestinationId>, StoreError> {
+    for stored in repo.destinations()? {
+        let Some(destination) = stored.applied.filter(is_placeholder) else {
+            continue;
+        };
+        if repo.destination_rule(destination.id)?.as_ref() == Some(rule) {
+            return Ok(Some(destination.id));
+        }
+    }
+    Ok(None)
+}
+
 /// The applied groups a writable destination may join. R20: a read-only
 /// destination's group is its own, as a shared group's draft would wait on
 /// that never-written destination forever.
@@ -109,8 +127,16 @@ fn import_rules(
     let first_numbered = numbered;
 
     for rule in rules {
+        // A rule imported while its sources were unknown is linked to its placeholder.
+        let placeholder = match &rule.id {
+            Some(rule_id) => placeholder_of(repo, rule_id)?,
+            None => None,
+        };
         if matches!(&rule.sources, Members::Some { networks, devices } if networks.is_empty() && devices.is_empty())
         {
+            if placeholder.is_some() {
+                continue;
+            }
             let (mut destination, _) = destination_of(rule, now);
             destination.kind = DestinationKind::Addresses;
             destination.domains.clear();
@@ -159,8 +185,20 @@ fn import_rules(
         destination.exits = vec![rule.exit.clone()];
         destination.enabled = rule.enabled;
         destination.kill_switch = rule.kill_switch;
-        let id = repo.save_destination_draft(None, destination, addresses)?;
-        repo.promote(Entity::Destination(id))?;
+        let id = match placeholder {
+            // The router now names sources UniFork reads: the placeholder
+            // becomes the rule's destination.
+            Some(id) => {
+                destination.id = id;
+                repo.adopt_destination(destination, Some(&addresses))?;
+                id
+            }
+            None => {
+                let id = repo.save_destination_draft(None, destination, addresses)?;
+                repo.promote(Entity::Destination(id))?;
+                id
+            }
+        };
         // The active exit is the exit of a rule UniFork is linked to.
         if let Some(rule_id) = &rule.id {
             repo.set_destination_rule(id, Some(rule_id))?;

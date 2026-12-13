@@ -41,8 +41,12 @@
     } catch (e) {
       // 409: the rule moved on the router, or the edit is gone: show the new look.
       const moved = e instanceof realApi.ApiError && e.status === 409;
-      failure = { id, text: moved ? t("handEdit.moved") : realApi.errorText(e) };
-      if (moved) await onchanged();
+      if (!moved) {
+        failure = { id, text: realApi.errorText(e) };
+      } else {
+        const shown = (await onchanged()) !== false;
+        failure = { id, text: t(shown ? "handEdit.moved" : "handEdit.movedUnread") };
+      }
     } finally {
       busy = false;
     }
