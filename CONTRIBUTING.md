@@ -28,6 +28,7 @@ privately through the [security policy](SECURITY.md).
    Use synthetic fixtures and screenshots. Leave version bumps and release
    notes to the maintainer.
 5. Describe the user-facing change, the checks run, and the platforms tested.
+6. CodeRabbit reviews a pull request once it has the `coderabbit-ready` label.
 
 ## Interface text and translations
 
@@ -64,6 +65,39 @@ router state, addresses, credentials, and build output out of commits.
 
 ## Releasing
 
+### Checks before a release
+
+Run these on `dev` before preparing the release, besides the checks above.
+Each one looks only at what the release changes since `main`. Write their
+output outside the repository; `.gitignore` covers what lands in it by
+default.
+
+- **Coverage.** `cargo llvm-cov --features fake-driver --html` writes the
+  report to `target/llvm-cov/html`. Look for changed code that no test runs.
+- **Mutation testing.** Every surviving mutant gets a test, or a reason in the
+  pull request why it changes nothing a user can see.
+
+  ```sh
+  out="$(mktemp -d)"
+  git diff origin/main -- '*.rs' > "$out/release.diff"
+  cargo mutants --features fake-driver --in-diff "$out/release.diff" \
+    -j 4 --output "$out/mutants"
+  ```
+
+- **Review certificate.** [sem](https://ataraxy-labs.github.io/sem/) shows
+  changed signatures and the callers they leave behind, plus new module
+  cycles: `sem certify origin/main..dev` and
+  `sem certify origin/main..dev --arch --md`. Its telemetry stays on the
+  machine by default, and it sends nothing to its cloud unless
+  `sem cloud enable` is run.
+- **Workflows.** When `.github/workflows` changes, run `actionlint` and
+  `zizmor .github/workflows`.
+- **CodeRabbit.** CodeRabbit reviews at most 100 files, once an hour. Bring
+  changes into `dev` as a few large pull requests, each under that limit and
+  reviewed. The release pull request may then exceed it.
+
+### Steps
+
 1. Merge changes into `dev` and add release notes under `## [Unreleased]` in
    [CHANGELOG.md](CHANGELOG.md). The first release already has its
    `[0.0.1]` section. GitHub makes the manual workflow available once
@@ -71,7 +105,8 @@ router state, addresses, credentials, and build output out of commits.
 2. Run **Prepare or tag release** in GitHub Actions, select `dev`, and enter
    a stable version such as `0.0.2` without the `v` prefix. The workflow
    updates the Cargo and npm versions, dates the changelog entry in UTC, and
-   opens `release/v<version>` against `main`.
+   opens `release/v<version>` against `main` with the `coderabbit-ready`
+   label, so CodeRabbit reviews every release.
 3. Review the release PR, wait for the required checks, and merge it into
    `main`. The same workflow then checks the merged versions and changelog,
    tags the merge commit as `v<version>`, and pushes the tag with

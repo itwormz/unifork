@@ -14,7 +14,8 @@
     | "menu"
     | "check"
     | "up"
-    | "down";
+    | "down"
+    | "warning";
   interface Props {
     name: Name;
     size?: number;
@@ -41,6 +42,8 @@
     check: "M4.5 10.5l3.5 3.5l7.5-8",
     up: "M5 12l5-5l5 5",
     down: "M5 8l5 5l5-5",
+    // A warning triangle with an exclamation mark.
+    warning: "M10 3l7.5 13h-15zM10 8v4M10 14.2v.1",
   };
 </script>
 

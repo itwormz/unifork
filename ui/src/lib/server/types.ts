@@ -81,10 +81,33 @@ export interface Freshness {
   domain_moved: DomainMoved[];
 }
 
+/** Tracked addresses edited on the router by hand, waiting for a choice. */
+export interface HandEdit {
+  /** How many addresses the rule holds on the router. */
+  router_count: number;
+  /** How many addresses tracking gives now: what bringing it back writes. */
+  tracked_count: number;
+  /** When the tracked addresses were resolved, Unix seconds. */
+  tracked_at: number;
+  /** Some of the addresses only the router has, and how many there are. */
+  added: string[];
+  added_count: number;
+  /** Some of the tracked addresses the router lacks, and how many there are. */
+  removed: string[];
+  removed_count: number;
+  /**
+   * Opaque token for the exact look the notice was shown for: the rule's revision
+   * on the router and the tracked version. Send it back unchanged with a choice.
+   */
+  revision: string;
+}
+
 export interface DestinationEntry extends Stored<Destination> {
   addresses: AddressEntry[];
   applied_addresses: AddressEntry[];
   freshness: Freshness | null;
+  /** Its tracked addresses were edited on the router and wait for a choice. */
+  hand_edit?: HandEdit | null;
   /** The router rule the destination writes, once there is one. */
   rule_id: string | null;
   /** The exit the rule was last written with. */
@@ -168,11 +191,47 @@ export interface Model {
   networks: Network[];
   clients: Client[];
   capabilities: Capabilities;
+  /** Destinations that catch the same traffic for different exits, drafts applied. */
+  overlaps: Overlap[];
   /** Entities with a draft. */
   pending: number;
   /** A volume is mounted, so edits are kept. */
   persistent: boolean;
 }
+
+/** Who an overlap concerns: every device, one network or one device. */
+export type OverlapWho = "all" | { network: string } | { device: string };
+
+/** Two destinations whose rules catch the same traffic and send it to different exits. */
+export interface Overlap {
+  a: number;
+  b: number;
+  who: OverlapWho[];
+  /** Shared domains, a sample. */
+  domains: string[];
+  /** Shared addresses no domain names, a sample. */
+  addresses: string[];
+  /** Both catch all traffic. */
+  everything: boolean;
+  /** The rule that likely wins; `null` when the router decides. */
+  winner: number | null;
+  /** The exit the winner's rule sends the traffic to, as forecast. */
+  winner_exit: string | null;
+  /** Why the winner wins, or why there is none: `split`, or `null` when the rules are equally specific for someone. */
+  why: OverlapWhy | null;
+}
+
+export type OverlapWhy =
+  | "device_over_network"
+  | "device_over_all"
+  | "network_over_all"
+  | "address_over_domain"
+  | "address_over_everything"
+  | "domain_over_everything"
+  /** The same rule wins for each of them, by more than one of the reasons above. */
+  | "mixed"
+  /** Without a winner: each rule wins for some of them. */
+  | "split";
 
 export type PlanAction = "local" | "create" | "update" | "delete" | "link";
 

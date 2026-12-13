@@ -3,6 +3,7 @@ import { tick } from "svelte";
 import { expect, test, vi } from "vitest";
 import { lang } from "../lib/i18n";
 import { model } from "../../tests/fixtures/model";
+import { overlapping } from "../../tests/fixtures/overlap";
 import { item } from "../../tests/fixtures/plan";
 import { ApiError } from "../lib/server/api";
 import type { ApplyItemView, PlanItemView } from "../lib/server/types";
@@ -51,6 +52,16 @@ async function open(api: ReturnType<typeof fakeApi>, onchanged = vi.fn()) {
   await vi.waitFor(() => expect(screen.queryByText("Читаем план…")).toBeNull());
   return onchanged;
 }
+
+test("queue_warns_about_an_overlap_of_a_destination_item", async () => {
+  const api = fakeApi([create, update]);
+  render(Changes, { model: overlapping(), api, onchanged: vi.fn() });
+  await vi.waitFor(() => expect(screen.queryByText("Читаем план…")).toBeNull());
+  const row = screen.getByText("Куда «Офис»").closest("li")!;
+  expect(within(row).getByText(/Пересечётся с «Видео»: трафик Laptop к video.example.com, вероятно, пойдёт сюда/)).toBeTruthy();
+  const other = screen.getByText("Куда «Сайты»").closest("li")!;
+  expect(within(other).queryByText(/Пересечётся/)).toBeNull();
+});
 
 test("queue_lists_items_with_summary", async () => {
   const api = fakeApi([create, update, group]);
@@ -168,7 +179,7 @@ test("discard_409_lists_destinations", async () => {
   await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Сбросить" }));
   expect(api.discard).toHaveBeenCalled();
   const alert = await screen.findByRole("alert");
-  expect(alert.textContent).toBe("Роутер уже несёт часть изменений: Офис; Сайты");
+  expect(alert.textContent).toBe("Черновики не сброшены: роутер уже работает по ним — Офис; Сайты. Их применили из другого UniFork, или прошлое применение прервалось. Примените их: UniFork только запишет у себя то, что уже есть на роутере.");
   expect(onchanged).not.toHaveBeenCalled();
 });
 
@@ -245,10 +256,10 @@ test("queue_error_follows_the_language", async () => {
   await open(api);
   await fireEvent.click(screen.getByRole("button", { name: "Сбросить черновики" }));
   await fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Сбросить" }));
-  await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Роутер уже несёт часть изменений: Офис; №42"));
+  await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toContain("уже работает по ним — Офис; №42."));
   lang.set("en");
   await tick();
-  expect(screen.getByRole("alert").textContent).toBe("The router already carries some of the changes: Офис; #42");
+  expect(screen.getByRole("alert").textContent).toContain("the router already runs them — Офис; #42.");
 });
 
 test("rule_name_and_recreate_are_shown_in_both_languages", async () => {

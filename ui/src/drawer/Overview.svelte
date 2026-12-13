@@ -23,7 +23,7 @@
 </script>
 
 {#if subject.kind === "destination"}
-  <DestinationOverview {model} entry={subject.entry} d={subject.d} {link} {api} {onchanged} />
+  <DestinationOverview {model} entry={subject.entry} d={subject.d} {link} {api} {onchanged} {onopen} />
 {:else if subject.kind === "group"}
   <GroupOverview {model} entry={subject.entry} group={subject.g} {objectKey} {onchanged} {onopen} />
 {:else}

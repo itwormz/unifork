@@ -13,8 +13,8 @@ use super::{
 use crate::{
     driver::{Capabilities, ExitStatus, RouterRule, RouterState, RuleTarget},
     model::{
-        AddressEntry, Destination, DestinationId, DestinationKind, ExitId, Group, GroupId, Members,
-        Resolution, RuleId,
+        AddressEntry, AddressValue, Destination, DestinationId, DestinationKind, ExitId, Group,
+        GroupId, Members, Resolution, RuleId,
     },
     store::{Draft, Entity, Repo, StoreError, Stored},
 };
@@ -29,6 +29,10 @@ pub struct DestinationEntry {
     /// `Domains`/`List`: the Current version of the effective config (D3).
     #[serde(skip)]
     pub resolved: Option<Resolution>,
+    /// The Current version of the applied config: `resolved` unless a draft
+    /// changes the config. It tells what a sync would write now.
+    #[serde(skip)]
+    pub applied_resolved: Option<Resolution>,
     /// The router rule the destination writes, once there is one.
     pub rule_id: Option<RuleId>,
     /// The version the destination's rule was last written with.
@@ -74,8 +78,19 @@ impl EffectiveModel {
         for stored in repo.destinations()? {
             if let Some(destination) = current(&stored) {
                 let id = destination.id;
-                let resolved = match SourceConfig::of(destination) {
-                    Some(config) => repo.current_resolution(id, &config.hash())?,
+                let hash = SourceConfig::of(destination).map(|c| c.hash());
+                let resolved = match &hash {
+                    Some(hash) => repo.current_resolution(id, hash)?,
+                    None => None,
+                };
+                let applied_hash = stored
+                    .applied
+                    .as_ref()
+                    .and_then(SourceConfig::of)
+                    .map(|c| c.hash());
+                let applied_resolved = match applied_hash {
+                    Some(applied) if Some(&applied) == hash.as_ref() => resolved.clone(),
+                    Some(applied) => repo.current_resolution(id, &applied)?,
                     None => None,
                 };
                 let synced = match repo.destination_synced(id)? {
@@ -86,6 +101,7 @@ impl EffectiveModel {
                     addresses: repo.addresses(id)?,
                     applied_addresses: repo.applied_addresses(id)?,
                     resolved,
+                    applied_resolved,
                     rule_id: repo.destination_rule(id)?,
                     synced,
                     active_exit: repo.active_exit(id)?,
@@ -100,7 +116,7 @@ impl EffectiveModel {
     /// The model as the last applies and syncs left it: no drafts, and no
     /// entity that was never applied. Rules are built from the synced
     /// version ([`Version::Synced`]).
-    fn applied_only(&self) -> EffectiveModel {
+    pub(super) fn applied_only(&self) -> EffectiveModel {
         let groups = self
             .groups
             .iter()
@@ -114,6 +130,7 @@ impl EffectiveModel {
                     stored: without_draft(&entry.stored)?,
                     addresses: entry.applied_addresses.clone(),
                     resolved: None,
+                    applied_resolved: None,
                     ..entry.clone()
                 };
                 Some((id, entry))
@@ -250,7 +267,50 @@ pub fn desired_rule(
     Ok(rule_with(destination, groups, target, exit))
 }
 
-fn target_of(
+/// A hand edit of a tracked list on the router: the live rule's addresses are
+/// unlike both the version UniFork wrote and the Current version of the
+/// applied config. Gives the live and the tracked addresses and the version
+/// tracked. Such a rule waits for the user to keep the router's list or to
+/// restore tracking; nothing else writes over it.
+pub(super) fn hand_edit<'a>(
+    entry: &'a DestinationEntry,
+    live: &'a RouterRule,
+) -> Option<(&'a [AddressValue], Vec<AddressValue>, &'a Resolution)> {
+    let destination = entry.stored.applied.as_ref()?;
+    if !matches!(
+        destination.kind,
+        DestinationKind::Domains | DestinationKind::List
+    ) {
+        return None;
+    }
+    let RuleTarget::Addresses { values, .. } = &live.target else {
+        return None;
+    };
+    // Only versions of the applied config tell what UniFork wrote and would
+    // write; a draft of another config waits for its apply.
+    let hash = SourceConfig::of(destination).map(|c| c.hash());
+    let of_config = |v: &&Resolution| Some(&v.config_hash) == hash.as_ref();
+    let synced = entry.synced.as_ref().filter(of_config)?;
+    let current = entry.applied_resolved.as_ref().filter(of_config)?;
+    let addresses = |version: &Resolution| match target_of(
+        destination,
+        &entry.applied_addresses,
+        Some(version),
+    ) {
+        Ok(RuleTarget::Addresses { values, .. }) => Some(values),
+        _ => None,
+    };
+    let (written, tracked) = (addresses(synced)?, addresses(current)?);
+    let set = |v: &[AddressValue]| v.iter().cloned().collect::<BTreeSet<_>>();
+    let live_set = set(values);
+    // Equal to the Current version: the sync only has to note it.
+    if live_set == set(&written) || live_set == set(&tracked) {
+        return None;
+    }
+    Some((values, tracked, current))
+}
+
+pub(super) fn target_of(
     destination: &Destination,
     addresses: &[AddressEntry],
     resolved: Option<&Resolution>,
@@ -283,7 +343,7 @@ fn target_of(
     }
 }
 
-fn rule_with(
+pub(super) fn rule_with(
     destination: &Destination,
     groups: &[&Group],
     target: RuleTarget,
@@ -324,7 +384,7 @@ fn same_target(a: &RouterRule, b: &RouterRule) -> bool {
 }
 
 /// Order of addresses and domains carries no meaning on the router.
-fn normalized(target: &RuleTarget) -> RuleTarget {
+pub(super) fn normalized(target: &RuleTarget) -> RuleTarget {
     let mut target = target.clone();
     match &mut target {
         RuleTarget::Addresses { values, .. } => {
@@ -356,7 +416,7 @@ pub(super) fn over_limit(target: &RuleTarget, caps: &Capabilities) -> Option<Rea
 /// Rule name per routed destination, over all destinations by id: the
 /// destination name, then " (2)", " (3)"… for clashes between destinations
 /// only (R18).
-fn rule_names(model: &EffectiveModel) -> BTreeMap<DestinationId, String> {
+pub(super) fn rule_names(model: &EffectiveModel) -> BTreeMap<DestinationId, String> {
     let mut used: BTreeSet<String> = BTreeSet::new();
     let mut names = BTreeMap::new();
     for (&id, entry) in &model.destinations {
@@ -543,9 +603,9 @@ pub fn build_plan(
             continue;
         }
         let title = if is_deleted(stored) {
-            format!("Удалить группу «{}» (только UniFork)", group.name)
+            format!("Delete group \"{}\" (UniFork only)", group.name)
         } else {
-            format!("Группа «{}» (только UniFork)", group.name)
+            format!("Group \"{}\" (UniFork only)", group.name)
         };
         local_groups.push(PlanItem {
             id: format!("group:{}", id.0),
@@ -574,9 +634,9 @@ fn destination_key(id: DestinationId) -> String {
 fn local_destination(id: DestinationId, entry: &DestinationEntry) -> PlanItem {
     let name = current(&entry.stored).map_or_else(|| format!("#{}", id.0), |d| d.name.clone());
     let title = if is_deleted(&entry.stored) {
-        format!("Удалить «Куда» «{name}» (только UniFork)")
+        format!("Delete destination \"{name}\" (UniFork only)")
     } else {
-        format!("«Куда» «{name}» (только UniFork)")
+        format!("Destination \"{name}\" (UniFork only)")
     };
     PlanItem {
         id: destination_key(id),
@@ -632,7 +692,7 @@ fn destination_item(
         return Some(PlanItem {
             id: destination_key(id),
             kind: PlanKind::DeleteRule(id, rule_id, rule.revision.clone()),
-            title: format!("Удалить правило «{}»", rule.name),
+            title: format!("Delete rule \"{}\"", rule.name),
             affects: vec![id],
             blocked: vec![blocked],
             needs_confirmation: !read_only,
@@ -692,10 +752,15 @@ fn destination_item(
             if unlinked.is_some() && live.name != name {
                 reasons.push(Reason::UnlinkedName);
             }
+            // The router's hand-edited list stands until the user decides;
+            // any update would write the tracked addresses over it.
+            if hand_edit(entry, live).is_some() {
+                reasons.push(Reason::HandEdit);
+            }
             desired.id = Some(rule_id.clone());
             (
                 PlanKind::UpdateRule(id, rule_id.clone(), desired, live.revision.clone()),
-                format!("Обновить правило «{name}»"),
+                format!("Update rule \"{name}\""),
             )
         }
         _ => match unlinked {
@@ -705,16 +770,16 @@ fn destination_item(
                 },
             ) if reasons.is_empty() && same_rule(&desired, rule, true) => (
                 PlanKind::LinkRule(id, rule_id.clone()),
-                format!("Связать «Куда» с правилом «{name}» в роутере"),
+                format!("Link the destination to rule \"{name}\" on the router"),
             ),
             _ => {
                 if unlinked.is_some() {
                     reasons.push(Reason::UnlinkedName);
                 }
                 let title = if recreate {
-                    format!("Создать правило «{name}» заново: на роутере его нет")
+                    format!("Create rule \"{name}\" again: the router no longer has it")
                 } else {
-                    format!("Создать правило «{name}»")
+                    format!("Create rule \"{name}\"")
                 };
                 (PlanKind::CreateRule(id, desired), title)
             }
@@ -1271,7 +1336,7 @@ mod tests {
         assert_eq!(*id, d);
         assert_eq!(rule.id, None);
         assert!(rule.kill_switch);
-        assert!(items[0].title.contains("нет"), "{}", items[0].title);
+        assert!(items[0].title.contains("again"), "{}", items[0].title);
         assert_eq!(items[0].blocked, []);
     }
 

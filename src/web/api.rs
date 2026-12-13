@@ -27,10 +27,12 @@ use super::{
 use crate::{
     core::{
         CoreError, destinations_in_group,
+        overlap::{self, Overlap},
         plan::{DestinationEntry, EffectiveModel},
         refresh::is_stale,
         settings::refresh::load_settings,
         source::{SourceConfig, normalize_domain},
+        sync::{self, HandEdit},
         validate_exit_order,
     },
     driver::{
@@ -82,6 +84,14 @@ pub(super) fn routes<D: RouterDriver, F: Fetcher>() -> Router<Arc<App<D, F>>> {
         .route("/destinations/{id}/routing", put(set_routing::<D, F>))
         .route("/destinations/preview", post(preview::<D, F>))
         .route("/destinations/{id}/refresh", post(refresh::<D, F>))
+        .route(
+            "/destinations/{id}/hand-edit/keep",
+            post(keep_hand_edit::<D, F>),
+        )
+        .route(
+            "/destinations/{id}/hand-edit/restore",
+            post(restore_tracking::<D, F>),
+        )
         .route("/destinations/{id}/versions", get(versions::<D, F>))
         .route("/destinations/{id}/versions/{vid}", get(version::<D, F>))
         .route(
@@ -202,6 +212,8 @@ pub(super) enum ApiError {
     InUse(Vec<DestinationId>),
     /// The router already carries drafts of these destinations.
     Diverged(Vec<DestinationId>),
+    /// The router was written and UniFork did not save it.
+    NotSaved(String),
 }
 
 fn invalid(message: impl ToString) -> ApiError {
@@ -225,10 +237,14 @@ impl From<CoreError> for ApiError {
         let status = match e {
             CoreError::Diverged(ids) => return ApiError::Diverged(ids),
             CoreError::InUse(ids) => return ApiError::InUse(ids),
-            CoreError::Driver(DriverError::Unavailable(_)) => StatusCode::SERVICE_UNAVAILABLE,
-            CoreError::Driver(DriverError::Conflict) | CoreError::OtherConfig => {
-                StatusCode::CONFLICT
+            CoreError::NotSaved(_) => {
+                eprintln!("storage: {e}");
+                return ApiError::NotSaved(e.to_string());
             }
+            CoreError::Driver(DriverError::Unavailable(_)) => StatusCode::SERVICE_UNAVAILABLE,
+            CoreError::Driver(DriverError::Conflict)
+            | CoreError::OtherConfig
+            | CoreError::NoHandEdit => StatusCode::CONFLICT,
             CoreError::Driver(DriverError::Rejected(_) | DriverError::Unsupported(_)) => {
                 StatusCode::UNPROCESSABLE_ENTITY
             }
@@ -257,6 +273,11 @@ impl IntoResponse for ApiError {
             ApiError::InUse(ids) => (
                 StatusCode::CONFLICT,
                 Json(json!({"error": "used by destinations", "code": "in_use", "destinations": ids})),
+            )
+                .into_response(),
+            ApiError::NotSaved(text) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": text, "code": "not_saved"})),
             )
                 .into_response(),
             ApiError::Diverged(ids) => (
@@ -290,6 +311,8 @@ struct ModelView<'a> {
     networks: &'a [RouterNetwork],
     clients: &'a [RouterClient],
     capabilities: Capabilities,
+    /// Destinations that catch the same traffic for different exits, drafts applied.
+    overlaps: Vec<Overlap>,
     /// Entities with a draft.
     pending: usize,
     persistent: bool,
@@ -302,6 +325,8 @@ struct DestinationView<'a> {
     entry: &'a DestinationEntry,
     /// Only for a destination that has been refreshed.
     freshness: Option<Freshness>,
+    /// Its tracked addresses were edited on the router and wait for a choice.
+    hand_edit: Option<HandEdit>,
 }
 
 /// How current the addresses of a dynamic destination are.
@@ -389,6 +414,7 @@ async fn model<D: RouterDriver, F: Fetcher>(State(app): AppState<D, F>) -> ApiRe
             .values()
             .filter(|e| e.stored.draft.is_some())
             .count();
+    let mut hand_edits = sync::hand_edits(&model, &state);
     let view = ModelView {
         groups: model.groups.values().collect(),
         destinations: model
@@ -397,6 +423,7 @@ async fn model<D: RouterDriver, F: Fetcher>(State(app): AppState<D, F>) -> ApiRe
             .map(|(id, entry)| DestinationView {
                 entry,
                 freshness: freshness.remove(id).flatten(),
+                hand_edit: hand_edits.remove(id),
             })
             .collect(),
         exits: state
@@ -412,6 +439,7 @@ async fn model<D: RouterDriver, F: Fetcher>(State(app): AppState<D, F>) -> ApiRe
         networks: &state.networks,
         clients: &state.clients,
         capabilities: app.core().driver().capabilities(),
+        overlaps: overlap::of_effective(&model, &state),
         pending,
         persistent: app.core().persistent(),
     };
@@ -621,10 +649,10 @@ impl DestinationBody {
             }
         }
         if dynamic && domains.len() > MAX_DOMAINS {
-            return Err(invalid("не больше 100 доменов"));
+            return Err(invalid("at most 100 domains"));
         }
         if self.resolvers.len() > MAX_RESOLVERS {
-            return Err(invalid("не больше 5 резолверов"));
+            return Err(invalid("at most 5 resolvers"));
         }
         let list_url = match self.list_url.as_deref().map(str::trim) {
             None | Some("") => None,
@@ -861,6 +889,36 @@ async fn refresh<D: RouterDriver, F: Fetcher>(
         .refresh_destination(DestinationId(id), clock())
         .await?;
     Ok(Json(RefreshView::from(outcome)).into_response())
+}
+
+/// The hand edit a choice is about: the rule revision it was shown in.
+#[derive(Deserialize)]
+struct HandEditChoice {
+    revision: String,
+}
+
+/// Keeps the router's hand-edited addresses as a fixed list.
+async fn keep_hand_edit<D: RouterDriver, F: Fetcher>(
+    State(app): AppState<D, F>,
+    Path(id): Path<i64>,
+    Json(choice): Json<HandEditChoice>,
+) -> ApiResult {
+    app.core()
+        .keep_hand_edit(DestinationId(id), choice.revision, clock())
+        .await?;
+    Ok(done())
+}
+
+/// Writes the tracked addresses over the router's hand edit.
+async fn restore_tracking<D: RouterDriver, F: Fetcher>(
+    State(app): AppState<D, F>,
+    Path(id): Path<i64>,
+    Json(choice): Json<HandEditChoice>,
+) -> ApiResult {
+    app.core()
+        .restore_tracking(DestinationId(id), choice.revision, clock())
+        .await?;
+    Ok(done())
 }
 
 #[derive(Serialize)]

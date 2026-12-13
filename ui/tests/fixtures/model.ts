@@ -128,6 +128,7 @@ export function model(): Model {
       { mac: "02:00:00:00:00:05", name: "Printer", ip: null, network: null, wired: true, online: true },
     ],
     capabilities: { kill_switch: true, router_domains: true, rule_order: "Undocumented", max_addresses: 2048 },
+    overlaps: [],
     pending: 2,
     persistent: true,
   };

@@ -7,6 +7,30 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-13
+
+### Added
+
+- UniFork follows rule changes made outside it, by hand or from another UniFork: an edited rule is adopted (a draft keeps only its own changes), a deleted rule turns its destination off, and a new rule is imported. Each change is written to the journal once.
+- A hand edit of addresses that UniFork tracks from domains or a list waits for your choice: keep the router's addresses as a fixed list, or write the tracked ones back. Until then the router's list stands. The map marks the destination, and the top bar counts open decisions.
+- Overlap warnings: when two destinations send the same devices to the same addresses through different exits, the map marks both, the overview shows which rule likely wins, and the plan warns before applying. UniFi does not document which rule wins, so the forecast says "likely". Each new overlap of applied rules is written to the journal once.
+- Release images are also published on Docker Hub as `itwormz/unifork`: the same image index as on GHCR, with the same digest and attestation.
+
+### Changed
+
+- English is the default language. The interface opens in Russian only for a Russian browser, and the server writes the journal, logs and messages in English. Older journal entries keep their Russian text.
+- The controller settings are renamed: `UNIFORK_URL` is now `UNIFORK_CONTROLLER_URL`, `UNIFORK_TOKEN` is `UNIFORK_CONTROLLER_API_KEY`, and `UNIFORK_CA_FILE` is `UNIFORK_CONTROLLER_CA_FILE`. The old names still work and log a warning.
+- The UniFork device in router settings is picked in one field that filters by name, IP or MAC as you type.
+- TLS, hashes and randomness use aws-lc-rs instead of ring. TLS connections offer the post-quantum key exchange X25519MLKEM768 first and fall back to X25519.
+- Dependencies are updated, among them reqwest 0.13, hickory-resolver 0.26, rusqlite 0.44 (SQLite 3.55) and argon2 0.6. Existing password hashes keep working. Building from source needs Node.js 26.
+
+### Fixed
+
+- On the map, a link's trash icon sits above all the lines and shows for one link at a time. Pointing at it highlights the link it removes, and its tooltip names both ends.
+- When the router refuses a discard, the message names the destinations and says what to do: those drafts already run on the router, so applying them only records them in UniFork.
+- Checking the IP of one VPN right after another no longer shows the previous VPN's address.
+- Long lists in the destination and group overviews show one item per line and fold after five, instead of a cut-off single line.
+
 ## [0.0.2] - 2026-12-12
 
 ### Added
@@ -34,3 +58,4 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 [0.0.1]: https://github.com/itwormz/unifork/releases/tag/v0.0.1
 [0.0.2]: https://github.com/itwormz/unifork/releases/tag/v0.0.2
+[0.0.3]: https://github.com/itwormz/unifork/releases/tag/v0.0.3

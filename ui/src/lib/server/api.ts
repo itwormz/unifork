@@ -215,6 +215,16 @@ export const setExitEnabled = (id: string, enabled: boolean): Promise<void> =>
 export const setExitLabel = (id: string, label: string): Promise<void> =>
   empty("PUT", `/api/v2/exits/${encodeURIComponent(id)}/label`, { label });
 
+/**
+ * Keeps the router's hand-edited addresses: the destination becomes a fixed list.
+ * `revision` is the rule's look the edit was shown in; a later one answers 409.
+ */
+export const keepHandEdit = (id: number, revision: string): Promise<void> =>
+  empty("POST", `/api/v2/destinations/${id}/hand-edit/keep`, { revision });
+/** Writes the tracked addresses over the router's hand edit; 409 as for `keepHandEdit`. */
+export const restoreHandEdit = (id: number, revision: string): Promise<void> =>
+  empty("POST", `/api/v2/destinations/${id}/hand-edit/restore`, { revision });
+
 export const refreshDestination = (id: number): Promise<RefreshView> =>
   json("POST", `/api/v2/destinations/${id}/refresh`);
 

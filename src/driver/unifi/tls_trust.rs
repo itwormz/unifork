@@ -14,7 +14,7 @@ use rustls::{
     crypto::{
         CryptoProvider, WebPkiSupportedAlgorithms, verify_tls12_signature, verify_tls13_signature,
     },
-    pki_types::{CertificateDer, ServerName, UnixTime},
+    pki_types::{CertificateDer, ServerName, UnixTime, pem::PemObject},
 };
 
 const FINGERPRINT_VARIABLE: &str = "UNIFORK_CONTROLLER_FINGERPRINT";
@@ -25,7 +25,7 @@ pub struct Fingerprint([u8; 32]);
 
 impl Fingerprint {
     pub fn of(certificate: &[u8]) -> Self {
-        let digest = ring::digest::digest(&ring::digest::SHA256, certificate);
+        let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, certificate);
         let mut bytes = [0; 32];
         bytes.copy_from_slice(digest.as_ref());
         Fingerprint(bytes)
@@ -148,9 +148,11 @@ pub(super) fn client_config(
     pinned: Option<Fingerprint>,
 ) -> Result<ClientConfig, super::Error> {
     if ca.is_some() && pinned.is_some() {
-        return Err(format!("set either UNIFORK_CA_FILE or {FINGERPRINT_VARIABLE}").into());
+        return Err(
+            format!("set either UNIFORK_CONTROLLER_CA_FILE or {FINGERPRINT_VARIABLE}").into(),
+        );
     }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let chain = match pinned {
         Some(_) => None,
         None => chain_verifier(ca, &provider)?,
@@ -174,9 +176,9 @@ fn chain_verifier(
     let mut roots = RootCertStore::empty();
     roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
     if let Some(ca) = ca {
-        let extra = rustls_pemfile::certs(&mut &*ca).collect::<Result<Vec<_>, _>>()?;
+        let extra = CertificateDer::pem_slice_iter(ca).collect::<Result<Vec<_>, _>>()?;
         if extra.is_empty() {
-            return Err("UNIFORK_CA_FILE contains no certificates".into());
+            return Err("UNIFORK_CONTROLLER_CA_FILE contains no certificates".into());
         }
         for certificate in extra {
             roots.add(certificate)?;
@@ -233,7 +235,8 @@ mod tests {
         let verifier = Verifier {
             chain: None,
             pinned: None,
-            algorithms: rustls::crypto::ring::default_provider().signature_verification_algorithms,
+            algorithms: rustls::crypto::aws_lc_rs::default_provider()
+                .signature_verification_algorithms,
         };
         let name = ServerName::try_from("192.0.2.1").unwrap();
         let error = verifier
@@ -251,7 +254,8 @@ mod tests {
         let verifier = Verifier {
             chain: None,
             pinned: Some(Fingerprint::of(DER)),
-            algorithms: rustls::crypto::ring::default_provider().signature_verification_algorithms,
+            algorithms: rustls::crypto::aws_lc_rs::default_provider()
+                .signature_verification_algorithms,
         };
         let name = ServerName::try_from("192.0.2.1").unwrap();
         let check = |der: &'static [u8]| {

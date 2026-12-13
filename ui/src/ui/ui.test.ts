@@ -253,6 +253,22 @@ test("key_value_shows_label_value_and_title", () => {
   expect(v.getAttribute("title")).toBe("ok");
 });
 
+test("key_value_list_puts_each_item_on_its_line_and_expands", async () => {
+  const items = ["a.example", "b.example", "c.example", "d.example", "e.example", "f.example", "g.example"];
+  const { container } = render(KeyValue, { label: "Источник", items });
+  expect([...container.querySelectorAll(".item")].map((e) => e.textContent)).toEqual(items.slice(0, 5));
+  await fireEvent.click(screen.getByRole("button", { name: "ещё 2" }));
+  expect([...container.querySelectorAll(".item")].map((e) => e.textContent)).toEqual(items);
+  await fireEvent.click(screen.getByRole("button", { name: "Свернуть" }));
+  expect(container.querySelectorAll(".item").length).toBe(5);
+});
+
+test("key_value_empty_list_shows_a_dash", () => {
+  render(KeyValue, { label: "Сети", items: [] });
+  expect(screen.getByText("—")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
 test("field_hint_is_keyboard_reachable", () => {
   render(Field, { label: "A", hint: "Подсказка", children: createRawSnippet(() => ({ render: () => "<i></i>" })) });
   const hint = screen.getByRole("button", { name: "Подсказка" });

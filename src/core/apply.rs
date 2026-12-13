@@ -14,7 +14,7 @@ use crate::{
     store::{Entity, Store},
 };
 
-pub(super) const NOT_SAVED: &str = "роутер изменён, но UniFork не сохранил это";
+pub(super) const NOT_SAVED: &str = "the router was changed, but UniFork did not save it";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ItemResult {
@@ -208,16 +208,20 @@ async fn run_item<D: RouterDriver>(
                     repo.set_destination_rule(destination, None)?;
                     repo.set_active_exit(destination, None)?;
                 }
-                // A local-only item with a rule gone from the router: the link is
-                // stale and a later create must not read as «создать заново».
-                Link::Keep(live) => {
-                    if let Some(rule_id) = repo.destination_rule(destination)?
-                        && !live.contains(&rule_id)
-                    {
+                Link::Keep(live) => match repo.destination_rule(destination)? {
+                    // A local-only item with a rule gone from the router: the link is
+                    // stale and a later create must not read as «создать заново».
+                    Some(rule_id) if !live.contains(&rule_id) => {
                         repo.set_destination_rule(destination, None)?;
                         repo.set_active_exit(destination, None)?;
                     }
-                }
+                    // The live rule already is the planned one: it holds this
+                    // version, and a later sync of the config goes from it.
+                    Some(_) if version.is_some() => {
+                        repo.set_destination_synced(destination, version)?;
+                    }
+                    _ => {}
+                },
                 Link::Unset(_) => {}
             }
             repo.promote(Entity::Destination(destination))

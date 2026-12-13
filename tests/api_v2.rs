@@ -11,7 +11,8 @@ use axum::{
     http::{Method, Request, StatusCode, header},
 };
 use common::{
-    Harness, NOW, PASSWORD_HASH, cache_control, group_id, router_state, rule, send, temp_db,
+    Harness, NOW, PASSWORD, PASSWORD_HASH, cache_control, group_id, router_state, rule, send,
+    temp_db,
 };
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -60,6 +61,105 @@ async fn session_requires_login() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
+/// `POST /login` with a form body and an optional `Sec-Fetch-Site`.
+async fn sign_in(
+    h: &Harness,
+    user: &str,
+    password: &str,
+    site: Option<&str>,
+) -> axum::response::Response {
+    let form = format!("user={user}&password={}", password.replace(' ', "+"));
+    let mut request =
+        Request::post("/login").header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+    if let Some(site) = site {
+        request = request.header("sec-fetch-site", site);
+    }
+    let request = request.body(Body::from(form)).unwrap();
+    h.router.clone().oneshot(request).await.unwrap()
+}
+
+/// The `name=value` part of a response's `Set-Cookie`.
+fn set_cookie(response: &axum::response::Response) -> String {
+    let header = response.headers()[header::SET_COOKIE].to_str().unwrap();
+    header.split(';').next().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn the_right_password_signs_in_and_sign_out_drops_the_cookie() {
+    let h = Harness::persistent().await;
+
+    let response = sign_in(&h, "admin", PASSWORD, Some("same-origin")).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(response.headers()[header::LOCATION], "/");
+    let cookie = set_cookie(&response);
+    let (status, body) = send(
+        &h.router,
+        Method::GET,
+        "/api/v2/session",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({"user": "admin"}));
+
+    let request = Request::post("/logout")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap();
+    let response = h.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(response.headers()[header::LOCATION], "/login");
+    let cleared = response.headers()[header::SET_COOKIE].to_str().unwrap();
+    assert!(cleared.contains("Max-Age=0"), "{cleared}");
+    let (status, _) = send(
+        &h.router,
+        Method::GET,
+        "/api/v2/session",
+        None,
+        Some(&set_cookie(&response)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_wrong_user_or_password_shows_the_form_again_without_a_session() {
+    let h = Harness::persistent().await;
+    let long = "x".repeat(4097);
+    for (user, password) in [
+        ("admin", "correct horse battery stapler"),
+        ("root", PASSWORD),
+        ("admin", long.as_str()),
+    ] {
+        let response = sign_in(&h, user, password, None).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{user}");
+        assert!(
+            response.headers().get(header::SET_COOKIE).is_none(),
+            "{user}"
+        );
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    }
+}
+
+#[tokio::test]
+async fn sign_in_and_sign_out_from_another_site_are_forbidden() {
+    let h = Harness::persistent().await;
+    for site in ["cross-site", "same-site"] {
+        let response = sign_in(&h, "admin", PASSWORD, Some(site)).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{site}");
+        assert!(response.headers().get(header::SET_COOKIE).is_none());
+
+        let request = Request::post("/logout")
+            .header(header::COOKIE, &h.cookie)
+            .header("sec-fetch-site", site)
+            .body(Body::empty())
+            .unwrap();
+        let response = h.router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{site}");
+    }
+}
+
 #[tokio::test]
 async fn cross_site_mutation_is_forbidden() {
     let h = Harness::persistent().await;
@@ -90,7 +190,7 @@ async fn model_after_import_has_groups_and_routing() {
         assert_eq!(destination["rule_id"], rule);
         assert_eq!(destination["active_exit"], "vpn1");
     }
-    group_id(&model, "Все устройства");
+    group_id(&model, "All devices");
     let addresses = &model["destinations"][0]["addresses"];
     assert_eq!(
         addresses[0]["value"],
@@ -239,7 +339,7 @@ async fn restart_with_data_and_router_down_is_imported() {
 async fn group_edit_then_plan_then_apply_round_trip() {
     let h = Harness::persistent().await;
     let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
-    let group = group_id(&model, "Группа 1");
+    let group = group_id(&model, "Group 1");
 
     let (status, body) = h
         .send(
@@ -369,7 +469,7 @@ async fn new_routing_is_planned_and_discard_drops_drafts() {
 async fn revert_group_upsert() {
     let h = Harness::persistent().await;
     let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
-    let group = group_id(&model, "Группа 1");
+    let group = group_id(&model, "Group 1");
 
     let (status, body) = h
         .send(
@@ -400,7 +500,7 @@ async fn revert_group_upsert() {
         .find(|g| g["applied"]["id"] == group)
         .unwrap();
     assert_eq!(stored["draft"], Value::Null);
-    assert_eq!(stored["applied"]["name"], "Группа 1");
+    assert_eq!(stored["applied"]["name"], "Group 1");
 
     let (status, events) = h
         .send(
@@ -413,7 +513,7 @@ async fn revert_group_upsert() {
     let event = &events["events"].as_array().unwrap()[0];
     assert_eq!(event["kind"], "revert");
     // The line names the object as the user sees it: the draft's name.
-    assert_eq!(event["text"], "Изменения «Офис» отменены");
+    assert_eq!(event["text"], "Changes to \"Офис\" reverted");
 }
 
 /// M11: reverting a Delete draft of a destination un-marks it.
@@ -641,7 +741,7 @@ async fn routing_keeps_kill_switch_off_with_two_exits() {
 async fn discard_after_partial_apply_is_conflict() {
     let h = Harness::persistent().await;
     let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
-    let group = group_id(&model, "Группа 1");
+    let group = group_id(&model, "Group 1");
     let (status, body) = h
         .send(
             Method::PUT,
@@ -699,7 +799,7 @@ async fn discard_after_partial_apply_is_conflict() {
 async fn delete_group_refused_while_a_destination_uses_it() {
     let h = Harness::persistent().await;
     let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
-    let group = group_id(&model, "Группа 1");
+    let group = group_id(&model, "Group 1");
     let uri = format!("/api/v2/groups/{group}");
     let (status, body) = h.send(Method::DELETE, &uri, None).await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -758,7 +858,7 @@ async fn delete_group_refused_when_only_a_draft_uses_it() {
 async fn conflict_bodies_carry_a_code() {
     let h = Harness::persistent().await;
     let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
-    let group = group_id(&model, "Группа 1");
+    let group = group_id(&model, "Group 1");
     let (status, body) = h
         .send(Method::DELETE, &format!("/api/v2/groups/{group}"), None)
         .await;
@@ -990,7 +1090,7 @@ async fn saved_domains_draft_is_resolved_before_the_plan_is_read() {
         .create_destination(domains_body("Сайт", &["a.example.com"]))
         .await;
     let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
-    let group = group_id(&model, "Группа 1");
+    let group = group_id(&model, "Group 1");
     let (status, body) = h
         .routing(id, json!({"groups": [group], "exits": ["vpn1"]}))
         .await;
@@ -1027,7 +1127,7 @@ async fn held_version_accept_writes_rule() {
     )
     .await;
     let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
-    let group = group_id(&model, "Группа 1");
+    let group = group_id(&model, "Group 1");
     let (status, body) = h
         .routing(dest, json!({"groups": [group], "exits": ["vpn1"]}))
         .await;
@@ -1288,6 +1388,22 @@ async fn source_limits_are_422() {
     }
 }
 
+#[tokio::test]
+async fn source_limits_take_exactly_the_most_allowed() {
+    let h = Harness::persistent().await;
+    let domains: Vec<String> = (0..100).map(|i| format!("h{i}.example.com")).collect();
+    let resolvers: Vec<String> = (1..=5).map(|i| format!("192.0.2.{i}")).collect();
+    for body in [
+        json!({"name": "Сто", "kind": "Domains", "domains": domains}),
+        json!({"name": "Пять", "kind": "Domains", "domains": ["a.example.com"], "resolvers": resolvers}),
+    ] {
+        let (status, text) = h
+            .send(Method::POST, "/api/v2/destinations", Some(body.clone()))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body} {text}");
+    }
+}
+
 /// Imported UniFi domain rules may hold up to 1000 domains; only the dynamic kinds are capped.
 #[tokio::test]
 async fn router_domains_keep_more_than_a_hundred() {
@@ -1353,7 +1469,7 @@ async fn manual_address_refresh_uses_the_scheduled_sync_even_before_due() {
     assert!(summary["next_due"].as_i64().unwrap() > last);
 
     let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
-    let group = group_id(&model, "Группа 1");
+    let group = group_id(&model, "Group 1");
     assert_eq!(
         h.routing(id, json!({"groups": [group], "exits": ["vpn1"]}))
             .await
@@ -1567,7 +1683,7 @@ async fn blocked_and_skipped_items_carry_codes() {
         .find(|i| i["id"] == id)
         .unwrap_or_else(|| panic!("{plan}"));
     assert_eq!(item["blocked_codes"], confirm, "{item}");
-    assert_eq!(item["blocked"], "нужно подтверждение удаления");
+    assert_eq!(item["blocked"], "awaiting confirmation of the delete");
 
     let (_, report) = h
         .send(
@@ -1584,7 +1700,7 @@ async fn blocked_and_skipped_items_carry_codes() {
         .unwrap_or_else(|| panic!("{report}"));
     assert_eq!(item["result"], "skipped");
     assert_eq!(item["codes"], confirm, "{item}");
-    assert_eq!(item["reason"], "нужно подтверждение удаления");
+    assert_eq!(item["reason"], "awaiting confirmation of the delete");
 }
 
 #[tokio::test]
@@ -1686,7 +1802,7 @@ async fn index_with_session_serves_built_or_placeholder() {
     if built.exists() {
         assert_eq!(page, std::fs::read_to_string(built).unwrap());
     } else {
-        assert!(page.contains("Новый интерфейс"), "{page}");
+        assert!(page.contains("not built into this binary"), "{page}");
     }
 }
 
@@ -1896,4 +2012,69 @@ async fn tick_journals_router_loss_before_the_first_import() {
     app.tick(NOW + 30).await;
     let events = app.core().events(None, 10).await.unwrap();
     assert_eq!(kinds(events), ["router_lost", "router_back"]);
+}
+
+/// A hand edit of tracked addresses shows on the model and is resolved by keeping them.
+#[tokio::test]
+async fn hand_edit_shows_on_the_model_and_can_be_kept() {
+    let h = Harness::persistent().await;
+    answer(&h, "a.example.com", &["203.0.113.1"]);
+    let id = h
+        .create_destination(domains_body("Tracked", &["a.example.com"]))
+        .await;
+    let (status, _) = h
+        .send(Method::POST, "/api/v2/settings/refresh/status", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, model) = h.send(Method::GET, "/api/v2/model", None).await;
+    let group = group_id(&model, "Group 1");
+    h.routing(id, json!({"groups": [group], "exits": ["vpn1"]}))
+        .await;
+    let (status, report) = h
+        .send(
+            Method::POST,
+            "/api/v2/plan/apply",
+            Some(json!({"confirmed": []})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{report}");
+    let rule = h
+        .driver()
+        .state()
+        .rules
+        .into_iter()
+        .find(|r| r.name == "Tracked")
+        .unwrap();
+    h.driver().external_edit(rule.id.as_ref().unwrap(), |r| {
+        r.target = RuleTarget::Addresses {
+            values: vec![
+                AddressValue::parse("203.0.113.1").unwrap(),
+                AddressValue::parse("203.0.113.9").unwrap(),
+            ],
+            ports: Default::default(),
+        };
+    });
+    h.app.core().refresh();
+
+    let entry = h.destination_entry(id).await;
+    assert_eq!(entry["hand_edit"]["router_count"], 2, "{entry}");
+    assert_eq!(entry["hand_edit"]["tracked_count"], 1);
+    assert_eq!(entry["hand_edit"]["added"], json!(["203.0.113.9/32"]));
+
+    let path = format!("/api/v2/destinations/{id}/hand-edit/keep");
+    let stale = json!({ "revision": "an older look" });
+    let (status, _) = h.send(Method::POST, &path, Some(stale)).await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "the rule moved since it was shown"
+    );
+    let seen = json!({ "revision": entry["hand_edit"]["revision"] });
+    let (status, body) = h.send(Method::POST, &path, Some(seen.clone())).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let entry = h.destination_entry(id).await;
+    assert_eq!(entry["hand_edit"], Value::Null);
+    assert_eq!(entry["applied"]["kind"], "Addresses");
+    let (status, _) = h.send(Method::POST, &path, Some(seen)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "nothing left to resolve");
 }

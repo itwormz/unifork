@@ -1,18 +1,22 @@
 //! First-run import: turns the router's existing rules into groups and destinations.
 
+use std::collections::BTreeSet;
+
 use super::{CoreError, ipcheck::CHECK_RULE};
 use crate::{
     driver::{RouterRule, RouterState, RuleTarget},
     model::{
-        AddressEntry, Destination, DestinationId, DestinationKind, GroupId, Members, Origin, Ports,
-        Timestamp, validate_name,
+        AddressEntry, Destination, DestinationId, DestinationKind, Group, GroupId, Members, Origin,
+        Ports, Timestamp, validate_name,
     },
-    store::{Entity, Repo, Store, StoreError},
+    store::{Draft, Entity, Repo, Store, StoreError},
 };
 
-const ALL_DEVICES_GROUP: &str = "Все устройства";
-const UNKNOWN_SOURCES: &str = "источники правила не распознаны";
-const UNNAMED_RULE: &str = "Правило без имени";
+const ALL_DEVICES_GROUP: &str = "All devices";
+const UNKNOWN_SOURCES: &str = "rule sources not recognized";
+/// The marker 0.0.2 gave a placeholder, which it linked to no rule.
+const UNKNOWN_SOURCES_0_0_2: &str = "источники правила не распознаны";
+const UNNAMED_RULE: &str = "Unnamed rule";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ImportReport {
@@ -39,32 +43,145 @@ pub async fn import_if_empty(
             if !repo.is_empty()? {
                 return Ok(ImportReport::default());
             }
-            import_rules(repo, &rules, now)
+            Ok(import_rules(repo, &rules, now, Vec::new(), 0)?.0)
         })
         .await?;
     Ok(report)
 }
 
+/// Imports rules made on the router after the first import, as that import
+/// would have: a rule whose sources match an applied group joins it. Returns
+/// the new destinations.
+pub(super) fn import_new_rules(
+    repo: &Repo,
+    rules: &[RouterRule],
+    now: Timestamp,
+) -> Result<Vec<DestinationId>, StoreError> {
+    let numbered = repo
+        .groups()?
+        .into_iter()
+        .filter_map(|g| g.applied)
+        .filter_map(|g| g.name.strip_prefix("Group ")?.parse::<usize>().ok())
+        .max()
+        .unwrap_or(0);
+    let groups = joinable_groups(repo)?
+        .into_iter()
+        .map(|g| (g.members, g.id))
+        .collect();
+    Ok(import_rules(repo, rules, now, groups, numbered)?.1)
+}
+
+/// Whether `destination` stands for a rule whose sources UniFork could not read.
+pub(super) fn is_placeholder(destination: &Destination) -> bool {
+    matches!(
+        destination.read_only.as_deref(),
+        Some(UNKNOWN_SOURCES | UNKNOWN_SOURCES_0_0_2)
+    )
+}
+
+/// The placeholder destination of `rule`: the one linked to it, else one
+/// 0.0.2 made, which has the rule's name and no link.
+fn placeholder_of(repo: &Repo, rule: &RouterRule) -> Result<Option<Destination>, StoreError> {
+    let Some(rule_id) = &rule.id else {
+        return Ok(None);
+    };
+    let mut unlinked = None;
+    for stored in repo.destinations()? {
+        let Some(destination) = stored.applied.filter(is_placeholder) else {
+            continue;
+        };
+        match repo.destination_rule(destination.id)? {
+            Some(linked) if linked == *rule_id => return Ok(Some(destination)),
+            None if unlinked.is_none() && named_by_0_0_2(&destination, rule) => {
+                unlinked = Some(destination);
+            }
+            _ => {}
+        }
+    }
+    Ok(unlinked)
+}
+
+/// Whether 0.0.2 gave `destination` the name of `rule`. Its name for a rule
+/// with no usable name of its own was "Правило <id>".
+fn named_by_0_0_2(destination: &Destination, rule: &RouterRule) -> bool {
+    let legacy = || match (&rule.id, validate_name(&rule.name)) {
+        (Some(id), Err(_)) => {
+            destination.read_only.as_deref() == Some(UNKNOWN_SOURCES_0_0_2)
+                && destination
+                    .name
+                    .chars()
+                    .eq(format!("Правило {}", id.0).chars().take(100))
+        }
+        _ => false,
+    };
+    destination.name == rule_name(rule) || legacy()
+}
+
+/// The applied groups a writable destination may join. R20: a read-only
+/// destination's group is its own, as a shared group's draft would wait on
+/// that never-written destination forever.
+pub(super) fn joinable_groups(repo: &Repo) -> Result<Vec<Group>, StoreError> {
+    let held: BTreeSet<GroupId> = repo
+        .destinations()?
+        .into_iter()
+        .flat_map(|s| {
+            let draft = match s.draft {
+                Some(Draft::Upsert(d)) => Some(d),
+                _ => None,
+            };
+            [s.applied, draft]
+        })
+        .flatten()
+        .filter(|d| d.read_only.is_some())
+        .flat_map(|d| d.groups)
+        .collect();
+    Ok(repo
+        .groups()?
+        .into_iter()
+        .filter_map(|g| g.applied)
+        .filter(|g| !held.contains(&g.id))
+        .collect())
+}
+
+/// `groups` are the groups a rule may join by its sources; `numbered` is the
+/// last "Group N" taken.
 fn import_rules(
     repo: &Repo,
     rules: &[RouterRule],
     now: Timestamp,
-) -> Result<ImportReport, StoreError> {
+    mut groups: Vec<(Members, GroupId)>,
+    mut numbered: usize,
+) -> Result<(ImportReport, Vec<DestinationId>), StoreError> {
     let mut report = ImportReport::default();
-    let mut groups: Vec<(Members, GroupId)> = Vec::new();
-    let mut numbered = 0;
+    let mut imported = Vec::new();
+    let first_numbered = numbered;
 
     for rule in rules {
+        // A rule imported while its sources were unknown is linked to its placeholder.
+        let placeholder = placeholder_of(repo, rule)?;
         if matches!(&rule.sources, Members::Some { networks, devices } if networks.is_empty() && devices.is_empty())
         {
+            if let Some(mut placeholder) = placeholder {
+                if placeholder.read_only.as_deref() != Some(UNKNOWN_SOURCES) {
+                    placeholder.read_only = Some(UNKNOWN_SOURCES.to_string());
+                    repo.adopt_destination(placeholder.clone(), None)?;
+                }
+                repo.set_destination_rule(placeholder.id, rule.id.as_ref())?;
+                continue;
+            }
             let (mut destination, _) = destination_of(rule, now);
             destination.kind = DestinationKind::Addresses;
             destination.domains.clear();
             destination.read_only = Some(UNKNOWN_SOURCES.to_string());
             let id = repo.save_destination_draft(None, destination, Vec::new())?;
             repo.promote(Entity::Destination(id))?;
+            // Linked, so the router watch does not take it for a new rule.
+            if let Some(rule_id) = &rule.id {
+                repo.set_destination_rule(id, Some(rule_id))?;
+            }
             report.destinations += 1;
             report.read_only += 1;
+            imported.push(id);
             continue;
         }
         let (mut destination, addresses) = destination_of(rule, now);
@@ -81,7 +198,7 @@ fn import_rules(
                     ALL_DEVICES_GROUP.to_string()
                 } else {
                     numbered += 1;
-                    format!("Группа {numbered}")
+                    format!("Group {numbered}")
                 };
                 let id = repo.save_group_draft(None, name, rule.sources.clone())?;
                 repo.promote(Entity::Group(id))?;
@@ -100,30 +217,43 @@ fn import_rules(
         destination.exits = vec![rule.exit.clone()];
         destination.enabled = rule.enabled;
         destination.kill_switch = rule.kill_switch;
-        let id = repo.save_destination_draft(None, destination, addresses)?;
-        repo.promote(Entity::Destination(id))?;
+        let id = match placeholder {
+            // The router now names sources UniFork reads: the placeholder
+            // becomes the rule's destination.
+            Some(placeholder) => {
+                destination.id = placeholder.id;
+                repo.adopt_destination(destination, Some(&addresses))?;
+                placeholder.id
+            }
+            None => {
+                let id = repo.save_destination_draft(None, destination, addresses)?;
+                repo.promote(Entity::Destination(id))?;
+                id
+            }
+        };
         // The active exit is the exit of a rule UniFork is linked to.
         if let Some(rule_id) = &rule.id {
             repo.set_destination_rule(id, Some(rule_id))?;
             repo.set_active_exit(id, Some(&rule.exit))?;
         }
         report.destinations += 1;
+        imported.push(id);
     }
 
-    if numbered > 0 {
+    if numbered > first_numbered {
         repo.set_setting("rename_suggested", serde_json::json!(true))?;
     }
-    Ok(report)
+    Ok((report, imported))
 }
 
 /// The rule's own name when the model accepts it, otherwise a name derived from its id.
-fn rule_name(rule: &RouterRule) -> String {
+pub(super) fn rule_name(rule: &RouterRule) -> String {
     if let Ok(name) = validate_name(&rule.name) {
         return name;
     }
     match &rule.id {
         Some(id) => {
-            let text: String = format!("Правило {}", id.0).chars().take(100).collect();
+            let text: String = format!("Rule {}", id.0).chars().take(100).collect();
             validate_name(&text).unwrap_or_else(|_| UNNAMED_RULE.to_string())
         }
         None => UNNAMED_RULE.to_string(),
@@ -279,7 +409,13 @@ mod tests {
         );
         let (groups, destinations, addresses) = snapshot(&store).await;
         let names: Vec<_> = groups.iter().map(|g| g.name.as_str()).collect();
-        assert_eq!(names, ["Группа 1", "Группа 2", "Все устройства"]);
+        assert_eq!(names, ["Group 1", "Group 2", "All devices"]);
+        let suggested = store.read(|r| r.setting("rename_suggested")).await.unwrap();
+        assert_eq!(
+            suggested,
+            Some(serde_json::json!(true)),
+            "numbered groups ask for names"
+        );
         let nets =
             |ids: &[&str]| Members::some(ids.iter().map(|i| NetworkId((*i).into())), []).unwrap();
         assert_eq!(
@@ -374,7 +510,7 @@ mod tests {
             }
         );
         let (groups, d, addresses) = snapshot(&store).await;
-        assert_eq!(groups[1].name, "Все устройства");
+        assert_eq!(groups[1].name, "All devices");
         assert_eq!(groups[1].members, Members::All);
         // R20: the read-only region rule has a group of its own.
         assert_eq!(groups[2].members, Members::All);
@@ -448,7 +584,7 @@ mod tests {
         assert_eq!(report.destinations, 3);
         let (_, d, _) = snapshot(&store).await;
         let names: Vec<_> = d.iter().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, ["Правило r1", "Правило r2", "Правило без имени"]);
+        assert_eq!(names, ["Rule r1", "Rule r2", "Unnamed rule"]);
     }
 
     #[tokio::test]
@@ -477,10 +613,102 @@ mod tests {
         assert_eq!(d[1].groups, BTreeSet::from([groups[0].id]));
         assert_eq!(
             d[0].read_only.as_deref(),
-            Some("источники правила не распознаны")
+            Some("rule sources not recognized")
         );
         assert_eq!(d[0].kind, DestinationKind::Addresses);
         assert!(addresses[0].1.is_empty());
+    }
+
+    /// A placeholder as 0.0.2 imported it: its own marker and no rule link.
+    async fn placeholder_0_0_2(store: &Store, name: &str) -> DestinationId {
+        let name = name.to_string();
+        store
+            .write(move |repo| {
+                let (mut destination, _) =
+                    destination_of(&rule("r1", "Broken", lan(), addresses_target()), 1);
+                destination.name = name;
+                destination.kind = DestinationKind::Addresses;
+                destination.domains.clear();
+                destination.read_only = Some(UNKNOWN_SOURCES_0_0_2.to_string());
+                let id = repo.save_destination_draft(None, destination, Vec::new())?;
+                repo.promote(Entity::Destination(id))?;
+                Ok(id)
+            })
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_placeholder_from_0_0_2_is_linked_not_made_again() {
+        let empty = Members::Some {
+            networks: Default::default(),
+            devices: Default::default(),
+        };
+        let store = Store::open_memory();
+        let old = placeholder_0_0_2(&store, "Broken").await;
+        let broken = rule("r1", "Broken", empty, addresses_target());
+
+        let imported = store
+            .write(move |repo| import_new_rules(repo, &[broken], 7))
+            .await
+            .unwrap();
+
+        assert_eq!(imported, []);
+        let (_, d, _) = snapshot(&store).await;
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].read_only.as_deref(), Some(UNKNOWN_SOURCES));
+        let linked = store.read(move |r| r.destination_rule(old)).await.unwrap();
+        assert_eq!(linked, Some(RuleId("r1".into())));
+    }
+
+    #[tokio::test]
+    async fn a_placeholder_0_0_2_named_after_an_unnamed_rule_is_linked() {
+        let empty = Members::Some {
+            networks: Default::default(),
+            devices: Default::default(),
+        };
+        let store = Store::open_memory();
+        let old = placeholder_0_0_2(&store, "Правило r1").await;
+        let unnamed = rule("r1", "", empty, addresses_target());
+
+        let imported = store
+            .write(move |repo| import_new_rules(repo, &[unnamed], 7))
+            .await
+            .unwrap();
+
+        assert_eq!(imported, []);
+        let (_, d, _) = snapshot(&store).await;
+        assert_eq!(d.len(), 1);
+        let linked = store.read(move |r| r.destination_rule(old)).await.unwrap();
+        assert_eq!(linked, Some(RuleId("r1".into())));
+    }
+
+    #[tokio::test]
+    async fn a_placeholder_from_0_0_2_takes_its_rule_once_the_sources_read() {
+        let store = Store::open_memory();
+        let old = placeholder_0_0_2(&store, "Broken").await;
+        let fixed = rule("r1", "Broken", lan(), addresses_target());
+
+        let imported = store
+            .write(move |repo| import_new_rules(repo, &[fixed], 7))
+            .await
+            .unwrap();
+
+        assert_eq!(imported, [old]);
+        let (_, d, _) = snapshot(&store).await;
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].read_only, None);
+    }
+
+    #[tokio::test]
+    async fn an_import_with_no_numbered_group_suggests_no_rename() {
+        let mut only_all = state();
+        only_all.rules.retain(|r| r.sources == Members::All);
+        assert!(!only_all.rules.is_empty());
+        let store = Store::open_memory();
+        import_if_empty(&store, &only_all, 1000).await.unwrap();
+        let suggested = store.read(|r| r.setting("rename_suggested")).await.unwrap();
+        assert_eq!(suggested, None);
     }
 
     #[tokio::test]

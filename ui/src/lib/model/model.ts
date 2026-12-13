@@ -22,6 +22,8 @@ export type CardView = {
   draft: boolean;
   tone: Tone;
   badges: string[];
+  /** Warnings shown as badges of their own colour: an overlap with another destination. */
+  alerts?: string[];
   /** Left stripe: the colour of the card's exit; `null` for none. */
   color: string | null;
 };
@@ -132,8 +134,15 @@ function cardNames(m: Model, pick: <T>(s: Stored<T>) => T | null = current): (ke
 }
 
 /** A journal object (`destination:5`, `exit:wg0`, `router`) by name. */
+/** The plan item, and journal object, of the local settings (also named in queue.ts). */
+export const SETTINGS_ITEM = "settings:portable";
+
 export const objectTitle = (m: Model, object: string): string =>
-  object === "router" ? t("events.router") : cardNames(m)(object);
+  object === "router"
+    ? t("events.router")
+    : object === SETTINGS_ITEM
+      ? t("transfer.localSettings")
+      : cardNames(m)(object);
 
 /** Each destination by its name, marked when it is off. */
 export function destinationTitles(m: Model): Record<number, string> {
@@ -211,6 +220,10 @@ function destinationCard(m: Model, entry: DestinationEntry, d: Destination, v: R
     draft,
     tone: f?.stale || f?.last_error ? "warn" : tone,
     badges,
+    alerts: [
+      ...(entry.hand_edit ? [t("badge.handEdit")] : []),
+      ...(m.overlaps.some((o) => o.a === d.id || o.b === d.id) ? [t("badge.overlap")] : []),
+    ],
     color,
   };
 }

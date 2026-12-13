@@ -27,8 +27,8 @@ struct Inner {
     failures: HashMap<FakeOp, Vec<DriverError>>,
     /// The next create writes the rule, then fails with this.
     lost_create_reply: Option<DriverError>,
-    /// Third-party edits that land right after the next `read_state`.
-    after_read: Vec<(RuleId, RuleEdit)>,
+    /// Third-party changes that land right after the next `read_state`.
+    after_read: Vec<Change>,
     /// The next VPN create adds two exits of that name.
     double_next_vpn: bool,
     /// How many times `read_state` was called.
@@ -36,7 +36,7 @@ struct Inner {
     write_attempts: usize,
 }
 
-type RuleEdit = Box<dyn FnOnce(&mut RouterRule) + Send>;
+type Change = Box<dyn FnOnce(&mut Inner) + Send>;
 
 pub struct FakeDriver {
     caps: Capabilities,
@@ -124,9 +124,7 @@ impl FakeDriver {
 
     /// Simulates a third-party delete of a rule.
     pub fn external_delete(&self, id: &RuleId) {
-        let mut g = self.lock();
-        g.state.rules.retain(|r| r.id.as_ref() != Some(id));
-        g.writes.remove(id);
+        self.lock().delete(id);
     }
 
     /// Like `external_edit`, but lands just after the next `read_state`
@@ -136,7 +134,19 @@ impl FakeDriver {
         id: &RuleId,
         f: impl FnOnce(&mut RouterRule) + Send + 'static,
     ) {
-        self.lock().after_read.push((id.clone(), Box::new(f)));
+        let id = id.clone();
+        self.lock()
+            .after_read
+            .push(Box::new(move |g| g.edit(&id, f)));
+    }
+
+    /// Like `external_delete`, but lands just after the next `read_state`
+    /// returns: the caller then holds a rule that is gone.
+    pub fn external_delete_after_next_read(&self, id: &RuleId) {
+        let id = id.clone();
+        self.lock()
+            .after_read
+            .push(Box::new(move |g| g.delete(&id)));
     }
 
     /// Simulates the router reporting another status for an exit.
@@ -180,6 +190,11 @@ impl Inner {
         *n += 1;
         rule.revision = revision_for(id, *n);
     }
+
+    fn delete(&mut self, id: &RuleId) {
+        self.state.rules.retain(|r| r.id.as_ref() != Some(id));
+        self.writes.remove(id);
+    }
 }
 
 fn not_found() -> DriverError {
@@ -210,8 +225,8 @@ impl RouterDriver for FakeDriver {
             return Err(err);
         }
         let state = g.state.clone();
-        for (id, f) in std::mem::take(&mut g.after_read) {
-            g.edit(&id, f);
+        for change in std::mem::take(&mut g.after_read) {
+            change(&mut g);
         }
         Ok(state)
     }

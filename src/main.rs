@@ -5,7 +5,7 @@ use unifork::{
     core::Service,
     driver::{
         ExitKind, RouterDriver,
-        unifi::{Config, Fingerprint, UniFi},
+        unifi::{Config, Fingerprint, UniFi, renamed_path},
     },
     fetch::NetFetcher,
     store::Store,
@@ -122,7 +122,7 @@ async fn check() -> Result<(), Error> {
 
 fn connect() -> Result<UniFi, Error> {
     let config = Config::from_env()?;
-    let ca = std::env::var_os("UNIFORK_CA_FILE")
+    let ca = renamed_path("UNIFORK_CONTROLLER_CA_FILE", "UNIFORK_CA_FILE")
         .map(std::fs::read)
         .transpose()?;
     let fingerprint = std::env::var("UNIFORK_CONTROLLER_FINGERPRINT")

@@ -152,7 +152,7 @@ test("plan_titles_are_built_from_ids", () => {
 
 test("diverged_names_destinations_or_numbers_them", () => {
   lang.set("en");
-  expect(divergedText([1, 42], { 1: "Офис" })).toBe("The router already carries some of the changes: Офис; #42");
+  expect(divergedText([1, 42], { 1: "Офис" })).toContain("the router already runs them — Офис; #42.");
   lang.set("ru");
-  expect(divergedText([42], {})).toBe("Роутер уже несёт часть изменений: №42");
+  expect(divergedText([42], {})).toContain("уже работает по ним — №42.");
 });

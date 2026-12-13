@@ -12,7 +12,10 @@ use std::{
 
 use rustls::{
     ServerConfig,
-    pki_types::{CertificateDer, PrivateKeyDer},
+    pki_types::{
+        CertificateDer, PrivateKeyDer,
+        pem::{self, PemObject},
+    },
 };
 use tokio::{net::TcpListener, sync::mpsc};
 use tokio_rustls::{TlsAcceptor, server::TlsStream};
@@ -129,14 +132,16 @@ impl Listen {
         let read = |path: &Path| {
             std::fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))
         };
-        let chain = rustls_pemfile::certs(&mut &*read(&cert)?)
+        let chain = CertificateDer::pem_slice_iter(&read(&cert)?)
             .collect::<Result<Vec<CertificateDer<'static>>, _>>()?;
         if chain.is_empty() {
             return Err(format!("{} contains no certificate", cert.display()).into());
         }
-        let key: PrivateKeyDer<'static> = rustls_pemfile::private_key(&mut &*read(&key)?)?
-            .ok_or_else(|| format!("{} contains no private key", key.display()))?;
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let key = PrivateKeyDer::from_pem_slice(&read(&key)?).map_err(|error| match error {
+            pem::Error::NoItemsFound => format!("{} contains no private key", key.display()),
+            error => format!("cannot read {}: {error}", key.display()),
+        })?;
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let mut config = ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()?
             .with_no_client_auth()

@@ -2,7 +2,7 @@
 
 use std::net::IpAddr;
 
-use crate::model::{AddressValue, DropReason, Dropped, IpNet, Origin};
+use super::{AddressValue, DropReason, Dropped, IpNet, Origin, address::Span};
 
 /// What the router and its surroundings forbid, and how strict to be.
 #[derive(Debug, Clone)]
@@ -25,72 +25,6 @@ pub struct GuardContext {
 pub struct Candidate {
     pub value: AddressValue,
     pub origin: Origin,
-}
-
-/// Closed interval of addresses of one family, as integers.
-#[derive(Clone, Copy)]
-struct Span {
-    v4: bool,
-    low: u128,
-    high: u128,
-}
-
-impl Span {
-    fn of(value: &AddressValue) -> Option<Span> {
-        match value {
-            AddressValue::Net(net) => Some(Span::net(net)),
-            AddressValue::Range(a, b) => {
-                let (a, b) = (Span::host(*a), Span::host(*b));
-                (a.v4 == b.v4).then(|| Span {
-                    v4: a.v4,
-                    low: a.low.min(b.low),
-                    high: a.high.max(b.high),
-                })
-            }
-        }
-    }
-
-    fn host(addr: IpAddr) -> Span {
-        let (v4, bits) = match addr {
-            IpAddr::V4(ip) => (true, u128::from(u32::from(ip))),
-            IpAddr::V6(ip) => (false, u128::from(ip)),
-        };
-        Span {
-            v4,
-            low: bits,
-            high: bits,
-        }
-    }
-
-    fn net(net: &IpNet) -> Span {
-        let host = Span::host(net.addr());
-        let width: u32 = if host.v4 { 32 } else { 128 };
-        let host_bits = width - u32::from(net.prefix());
-        // The net keeps its host bits cleared, so `low` is already the start.
-        let tail = u128::MAX.checked_shr(128 - host_bits).unwrap_or(0);
-        Span {
-            v4: host.v4,
-            low: host.low,
-            high: host.low | tail,
-        }
-    }
-
-    fn intersects(&self, other: &Span) -> bool {
-        self.v4 == other.v4 && self.low <= other.high && other.low <= self.high
-    }
-
-    fn within(&self, outer: &Span) -> bool {
-        self.v4 == outer.v4 && outer.low <= self.low && self.high <= outer.high
-    }
-
-    /// Whether the span holds more addresses than a net of `prefix` would.
-    fn wider_than(&self, prefix: u8) -> bool {
-        let width: u32 = if self.v4 { 32 } else { 128 };
-        let limit = 1u128
-            .checked_shl(width.saturating_sub(u32::from(prefix)))
-            .unwrap_or(u128::MAX);
-        self.high - self.low >= limit
-    }
 }
 
 fn nets(texts: &[&str]) -> Vec<Span> {

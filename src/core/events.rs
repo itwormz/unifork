@@ -5,11 +5,11 @@ use std::{
     sync::MutexGuard,
 };
 
-use super::{Service, apply::ItemResult};
+use super::{Service, apply::ItemResult, reason};
 use crate::{
     driver::{ExitStatus, RouterDriver, RouterState},
     fetch::Fetcher,
-    model::{DestinationId, Event, ExitId, Level, Timestamp},
+    model::{AddressValue, DestinationId, Event, ExitId, Level, RuleId, Timestamp},
     store::StoreError,
 };
 
@@ -39,6 +39,14 @@ pub mod kind {
     pub const EXIT_IP_CHECK_FAILED: &str = "exit_ip_check_failed";
     /// A check rule could not be deleted right after its check.
     pub const CHECK_RULE_LEFT: &str = "check_rule_left";
+    /// Two applied destinations started to catch the same traffic for different exits.
+    pub const OVERLAP: &str = "overlap";
+    pub const RULE_CHANGED: &str = "rule_changed";
+    pub const RULE_GONE: &str = "rule_gone";
+    pub const RULE_NEW: &str = "rule_new";
+    pub const HAND_EDIT: &str = "hand_edit";
+    pub const HAND_EDIT_KEPT: &str = "hand_edit_kept";
+    pub const HAND_EDIT_RESTORED: &str = "hand_edit_restored";
 }
 
 /// How old a cached router read may be for `observe` to reuse it, in seconds.
@@ -63,6 +71,17 @@ pub(super) struct Watch {
     /// Destinations whose switch was refused as changed outside, journaled
     /// until their rule matches the applied state again.
     pub(super) conflicts: BTreeSet<DestinationId>,
+    /// Overlapping applied destinations already journaled; `None` before the
+    /// first look, which only sets the baseline.
+    pub(super) overlaps: Option<BTreeSet<(DestinationId, DestinationId)>>,
+    /// Hand edits of tracked addresses already journaled, with the router's
+    /// list each was journaled for; `None` before the first look, which only
+    /// sets the baseline.
+    pub(super) hand_edits: Option<BTreeMap<DestinationId, BTreeSet<AddressValue>>>,
+    /// Destinations whose rule was missing at the last look, with that rule:
+    /// a second miss of the same rule in a row turns them off, so one odd
+    /// read does not.
+    pub(super) gone_once: BTreeSet<(DestinationId, RuleId)>,
     /// The write count before the router read of the last `observe`.
     pub(super) read_at_write: u64,
 }
@@ -79,29 +98,44 @@ pub fn params(name: Option<&str>, reason: Option<&str>) -> BTreeMap<String, Stri
     params
 }
 
-/// The level and kind-specific text of one apply result.
-pub(super) fn apply_event(title: &str, result: &ItemResult) -> (Level, String, Option<String>) {
-    match result {
-        ItemResult::Applied => (Level::Info, format!("Применено: {title}"), None),
+/// The stdout line of a journal entry.
+pub(super) fn print(level: Level, kind: &str, object: &str, text: &str) {
+    println!("{} {kind} {object}: {text}", level.as_str());
+}
+
+/// `params` with the `variant` the UI words an event of several shapes by.
+pub fn variant(mut params: BTreeMap<String, String>, variant: &str) -> BTreeMap<String, String> {
+    params.insert("variant".into(), variant.into());
+    params
+}
+
+/// The level, text and params of one apply result. The UI words it by the
+/// `variant` param; a skip carries its reasons' `codes` too.
+pub(super) fn apply_event(
+    title: &str,
+    name: Option<&str>,
+    result: &ItemResult,
+) -> (Level, String, BTreeMap<String, String>) {
+    let mut params = params(name, None);
+    let (level, variant, text) = match result {
+        ItemResult::Applied => (Level::Info, "applied", format!("Applied: {title}")),
         ItemResult::Skipped(reasons) => {
             let reason: Vec<String> = reasons.iter().map(ToString::to_string).collect();
-            (
-                Level::Info,
-                format!("Пропущено: {title}"),
-                Some(reason.join(", ")),
-            )
+            params.insert("reason".into(), reason.join(", "));
+            params.insert("codes".into(), reason::codes_json(reasons));
+            (Level::Info, "skipped", format!("Skipped: {title}"))
         }
         ItemResult::Conflict => (
             Level::Warn,
-            format!("Конфликт: правило изменено на роутере ({title})"),
-            None,
+            "conflict",
+            format!("Conflict: the rule was changed on the router ({title})"),
         ),
-        ItemResult::Failed(reason) => (
-            Level::Error,
-            format!("Не удалось применить: {title}"),
-            Some(reason.clone()),
-        ),
-    }
+        ItemResult::Failed(reason) => {
+            params.insert("reason".into(), reason.clone());
+            (Level::Error, "failed", format!("Could not apply: {title}"))
+        }
+    };
+    (level, text, self::variant(params, variant))
 }
 
 impl<D: RouterDriver, F: Fetcher> Service<D, F> {
@@ -135,8 +169,8 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         object: &str,
         params: BTreeMap<String, String>,
         text: String,
-    ) {
-        println!("{} {kind} {object}: {text}", level.as_str());
+    ) -> bool {
+        print(level, kind, object, &text);
         let (kind_owned, object_owned) = (kind.to_string(), object.to_string());
         let result = self
             .store
@@ -144,9 +178,10 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 repo.add_event(now, level, &kind_owned, &object_owned, &params, &text)
             })
             .await;
-        if let Err(error) = result {
+        if let Err(error) = &result {
             eprintln!("events: not written: {error}");
         }
+        result.is_ok()
     }
 
     /// The journal, newest first, optionally of one object.
@@ -181,8 +216,8 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                             Level::Error,
                             kind::ROUTER_LOST,
                             ROUTER.to_string(),
-                            params(None, None),
-                            format!("Нет связи с роутером: {error}"),
+                            params(None, Some(&error.to_string())),
+                            format!("No connection to the router: {error}"),
                         ));
                     }
                 }
@@ -194,7 +229,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                             kind::ROUTER_BACK,
                             ROUTER.to_string(),
                             params(None, None),
-                            "Связь с роутером восстановлена".to_string(),
+                            "Connection to the router restored".to_string(),
                         ));
                     }
                     let mut seen = BTreeMap::new();
@@ -211,12 +246,12 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                             Some(true) if !connected => (
                                 Level::Warn,
                                 kind::EXIT_DOWN,
-                                format!("Выход «{}» отключился", exit.name),
+                                format!("Exit \"{}\" disconnected", exit.name),
                             ),
                             Some(false) if connected => (
                                 Level::Info,
                                 kind::EXIT_UP,
-                                format!("Выход «{}» подключился", exit.name),
+                                format!("Exit \"{}\" connected", exit.name),
                             ),
                             _ => continue,
                         };
@@ -466,8 +501,8 @@ mod tests {
         assert_eq!(event_of(&events, "exit_toggle_failed"), 2);
         assert!(events.iter().all(|e| e.level == Level::Error));
         let texts: Vec<&str> = events.iter().map(|e| e.text.as_str()).collect();
-        assert!(texts.contains(&"Не удалось выключить выход «WireGuard»"));
-        assert!(texts.contains(&"Не удалось включить выход «WireGuard»"));
+        assert!(texts.contains(&"Could not disable exit \"WireGuard\""));
+        assert!(texts.contains(&"Could not enable exit \"WireGuard\""));
         assert!(!format!("{events:?}").contains("PRIVATE"));
     }
 }

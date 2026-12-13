@@ -33,9 +33,11 @@ UniFork shows on one map which devices go to which destinations and through whic
 - 🌐 **Domains and lists without UniFi DNS.** UniFork resolves domains with the resolvers you choose and downloads address lists by HTTPS link. Addresses follow DNS record lifetimes, sharp changes are held for review, and every version can be rolled back.
 - 🔐 **VPN exits.** WireGuard and OpenVPN clients, failover across several exits in your order, Kill Switch, and a public IP check of each exit.
 - 📝 **Changes under review.** Edits stay drafts until **Apply**. The apply plan lists every router change and stops if someone changed the same rules in UniFi.
+- 🔁 **Changes made in UniFi.** Rules edited, deleted or added in UniFi are taken into UniFork. If someone edits by hand the addresses UniFork tracks, UniFork asks whether to keep them or write the tracked ones back.
+- ⚠️ **Overlap warnings.** When two destinations send the same devices to the same addresses through different exits, the map and the apply plan say so.
 - 💾 **Backups.** Scheduled backups and backups before Apply, updates and restore. Settings export and import between installations.
 - 🔄 **Updates.** Notices about new releases. A systemd installation can update itself after checking the release signature.
-- 🌍 English and Russian, light and dark themes.
+- 🌍 English and Russian (the browser language by default), light and dark themes.
 
 <details>
 <summary>📸 More screenshots</summary>
@@ -62,10 +64,12 @@ UniFork shows on one map which devices go to which destinations and through whic
 3. Create `unifork.env` with three values:
 
    ```sh
-   UNIFORK_URL=https://192.0.2.1
-   UNIFORK_TOKEN=your-api-key
+   UNIFORK_CONTROLLER_URL=https://192.0.2.1
+   UNIFORK_CONTROLLER_API_KEY=your-api-key
    UNIFORK_ADMIN_PASSWORD_HASH=$argon2id$v=19$m=19456,t=2,p=1$…
    ```
+
+   Don't name the file `.env`: Docker Compose reads `.env` itself to fill in `$` variables in the Compose file, and warns that `argon2id`, `v` and `m` are not set.
 
 4. Start UniFork with the [Docker Compose file](#-docker) below: `docker compose up -d`.
 5. Run `docker compose logs unifork`. The gateway's certificate is self-signed, so the log names its fingerprint: `set UNIFORK_CONTROLLER_FINGERPRINT=…`. Add that line to `unifork.env` and run `docker compose up -d` again.
@@ -96,6 +100,8 @@ volumes:
 
 Update with `docker compose pull && docker compose up -d`.
 
+Releases are also on Docker Hub as `itwormz/unifork`, the same signed image as on GHCR.
+
 ### 🖥️ Proxmox VE
 
 An LXC container in one command through [Proxmox VE Helper-Scripts](https://community-scripts.github.io/ProxmoxVE/) is coming soon.
@@ -125,8 +131,8 @@ UniFork reads its settings from environment variables: `unifork.env` for Docker,
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `UNIFORK_URL` | required | Gateway address, `https://` only. |
-| `UNIFORK_TOKEN` | required | UniFi API key. |
+| `UNIFORK_CONTROLLER_URL` | required | Gateway address, `https://` only. |
+| `UNIFORK_CONTROLLER_API_KEY` | required | UniFi API key. |
 | `UNIFORK_ADMIN_PASSWORD_HASH` | required | Hash of the sign-in password from `unifork hash-password`. The password needs at least 12 characters. |
 | `UNIFORK_CONTROLLER_FINGERPRINT` | — | SHA-256 fingerprint of the gateway's self-signed certificate. UniFork logs the value to set. |
 | `UNIFORK_SITE` | `default` | UniFi site. |
@@ -134,8 +140,10 @@ UniFork reads its settings from environment variables: `unifork.env` for Docker,
 | `UNIFORK_BIND` | `0.0.0.0:4188` | Listen address and port. |
 | `UNIFORK_TLS` | `on` | `off` serves plain HTTP for a reverse proxy that terminates TLS. |
 | `UNIFORK_TLS_CERT`, `UNIFORK_TLS_KEY` | — | Your own PEM certificate and key instead of the self-signed one. |
-| `UNIFORK_CA_FILE` | — | PEM CA that signed the gateway certificate, instead of the fingerprint. |
+| `UNIFORK_CONTROLLER_CA_FILE` | — | PEM CA that signed the gateway certificate, instead of the fingerprint. |
 | `UNIFORK_DATA_DIR` | `/var/lib/unifork` | Database, backups, session key and certificate. |
+
+Before 0.0.3 the gateway variables were named `UNIFORK_URL`, `UNIFORK_TOKEN` and `UNIFORK_CA_FILE`. The old names still work and log a warning.
 
 ## 🔒 Security
 
@@ -150,7 +158,7 @@ See the [UniFi compatibility report](docs/compatibility.md).
 
 ## 🛠️ Development
 
-Build the UI with Node.js 22 or later, then the binary with a current Rust toolchain. Cargo embeds `ui/dist` into the binary.
+Build the UI with Node.js 26 or later, then the binary with a current Rust toolchain. Cargo embeds `ui/dist` into the binary.
 
 ```sh
 (cd ui && npm ci && npm run build)

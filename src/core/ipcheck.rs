@@ -35,7 +35,22 @@ pub const CHECK_PAUSE: Duration = Duration::from_secs(3);
 /// The lookup of the service, the requests and the pauses between them,
 /// counted from the start of the check (spec §7c).
 const CHECK_BUDGET: Duration = Duration::from_secs(35);
+/// How long a removed check rule may still route: an answer with the
+/// address the previous check of another exit got is that rule's, not this one's.
+const CHECK_RULE_LINGER: Duration = Duration::from_secs(60);
+/// Answers with that address in a row after which it is this exit's own:
+/// two exits may share an address, and a removed rule stops routing well
+/// before the last of them.
+const LINGERING_ANSWERS: usize = 4;
 const CHECK_HOST: &str = "ifconfig.co";
+
+/// The last check that succeeded, kept by the service.
+#[derive(Debug, Clone)]
+pub(super) struct LastCheck {
+    exit: ExitId,
+    ip: IpAddr,
+    at: Instant,
+}
 const CHECK_URL: &str = "https://ifconfig.co/json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,17 +74,6 @@ impl IpCheckError {
             IpCheckError::ViaWan => "via_wan",
             IpCheckError::Timeout => "timeout",
             IpCheckError::Failed => "failed",
-        }
-    }
-
-    /// Russian wording for the journal.
-    fn text(&self) -> &'static str {
-        match self {
-            IpCheckError::NoDevice => "не удалось найти UniFork среди клиентов роутера",
-            IpCheckError::NotVpn => "выход не VPN",
-            IpCheckError::ViaWan => "запрос ушёл мимо VPN",
-            IpCheckError::Timeout => "нет ответа через VPN",
-            IpCheckError::Failed => "проверка не удалась",
         }
     }
 }
@@ -96,6 +100,13 @@ struct Answer {
     country_iso: Option<String>,
     city: Option<String>,
     asn_org: Option<String>,
+}
+
+/// What deleting the check rules did.
+struct Removal {
+    all_gone: bool,
+    /// Every deletion that failed was refused, and none went through.
+    router_unchanged: bool,
 }
 
 fn is_check(rule: &RouterRule) -> bool {
@@ -129,6 +140,11 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         let object = format!("exit:{}", id.0);
         match &result {
             Ok(info) => {
+                *self.last_check.lock().unwrap_or_else(|e| e.into_inner()) = Some(LastCheck {
+                    exit: id.clone(),
+                    ip: info.ip,
+                    at: Instant::now(),
+                });
                 let (exit, saved) = (id.clone(), info.clone());
                 let stored = self
                     .store
@@ -137,7 +153,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 if let Err(error) = stored {
                     eprintln!("ip check: exit {}: not saved: {error}", id.0);
                 }
-                let text = format!("«{name}»: внешний IP проверен");
+                let text = format!("\"{name}\": external IP checked");
                 let params = events::params(Some(&name), None);
                 self.record(
                     now,
@@ -150,7 +166,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 .await;
             }
             Err(error) => {
-                let text = format!("«{name}»: {}", error.text());
+                let text = format!("\"{name}\": {error}");
                 let params = events::params(Some(&name), Some(error.code()));
                 self.record(
                     now,
@@ -216,6 +232,13 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             exit: id.clone(),
             revision: String::new(),
         };
+        let lingering: Option<IpAddr> = self
+            .last_check
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .filter(|last| last.exit != *id && last.at.elapsed() < CHECK_RULE_LINGER)
+            .map(|last| last.ip);
         let created = self.driver.create_rule(&rule).await;
         let result = match created {
             Ok(_) => {
@@ -225,7 +248,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                     .filter(|e| e.kind == ExitKind::Wan)
                     .flat_map(|e| e.addresses.iter().copied())
                     .collect();
-                self.ask(&ips, &wan, deadline).await
+                self.ask(&ips, &wan, lingering, deadline).await
             }
             Err(error) => {
                 eprintln!("ip check: exit {}: rule not created: {error}", id.0);
@@ -250,18 +273,26 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         &self,
         ips: &[IpAddr],
         wan: &[IpAddr],
+        lingering: Option<IpAddr>,
         deadline: Instant,
     ) -> Result<Answer, IpCheckError> {
-        timeout_at(deadline, self.ask_attempts(ips, wan))
+        timeout_at(deadline, self.ask_attempts(ips, wan, lingering))
             .await
             .unwrap_or(Err(IpCheckError::Timeout))
     }
 
     /// Asks the check service up to `CHECK_ATTEMPTS` times. Only a passing
     /// outcome is asked again: an answer from a WAN address (the rule is not
-    /// in force yet), a timeout or a network error. Anything else is final.
-    async fn ask_attempts(&self, ips: &[IpAddr], wan: &[IpAddr]) -> Result<Answer, IpCheckError> {
+    /// in force yet), from the `lingering` address of the previous check's
+    /// rule, a timeout or a network error. Anything else is final.
+    async fn ask_attempts(
+        &self,
+        ips: &[IpAddr],
+        wan: &[IpAddr],
+        lingering: Option<IpAddr>,
+    ) -> Result<Answer, IpCheckError> {
         let mut outcome = Err(IpCheckError::Failed);
+        let mut lingered = 0;
         for attempt in 0..CHECK_ATTEMPTS {
             let pause = if attempt == 0 {
                 CHECK_SETTLE
@@ -275,6 +306,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                     eprintln!("ip check: request failed: {error}");
                     // A network error is no sign the rule is not in force
                     // (that is a timeout), but it is worth another try.
+                    lingered = 0;
                     outcome = match error {
                         FetchError::Timeout => Err(IpCheckError::Timeout),
                         FetchError::Network(_) => Err(IpCheckError::Failed),
@@ -285,11 +317,20 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             };
             match serde_json::from_str::<Answer>(&body) {
                 Ok(answer) if wan.contains(&answer.ip) => {
+                    lingered = 0;
                     eprintln!(
                         "ip check: attempt {}: answered through the WAN",
                         attempt + 1
                     );
                     outcome = Err(IpCheckError::ViaWan);
+                }
+                Ok(answer) if Some(answer.ip) == lingering && lingered + 1 < LINGERING_ANSWERS => {
+                    lingered += 1;
+                    eprintln!(
+                        "ip check: attempt {}: answered through the previous check's exit",
+                        attempt + 1
+                    );
+                    outcome = Err(IpCheckError::Timeout);
                 }
                 Ok(answer) => return Ok(answer),
                 Err(error) => {
@@ -305,14 +346,15 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
     /// rule; a rule left behind is journaled and left to the sweep.
     async fn remove_check_rules_fresh(&self, id: &ExitId, now: Timestamp) {
         let removed = match self.driver.read_state().await {
-            Ok(state) => self.remove_check_rules(&state).await,
+            Ok(state) => self.remove_check_rules(&state).await.all_gone,
             Err(error) => {
                 eprintln!("ip check: router not read: {error}");
                 false
             }
         };
         if !removed {
-            let text = "Временное правило проверки не удалено, его уберёт подчистка".to_string();
+            let text =
+                "The temporary check rule was not deleted; the cleanup will remove it".to_string();
             self.record(
                 now,
                 Level::Warn,
@@ -325,18 +367,25 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         }
     }
 
-    /// Deletes the check rules of `state`; whether all went.
-    async fn remove_check_rules(&self, state: &RouterState) -> bool {
-        let mut removed = true;
+    /// Deletes the check rules of `state`.
+    async fn remove_check_rules(&self, state: &RouterState) -> Removal {
+        let mut removal = Removal {
+            all_gone: true,
+            router_unchanged: true,
+        };
         for rule in state.rules.iter().filter(|r| is_check(r)) {
             let Some(rule_id) = &rule.id else { continue };
-            if let Err(error) = self.driver.delete_rule(rule_id, &rule.revision).await {
-                eprintln!("ip check: rule {} not deleted: {error}", rule_id.0);
-                removed = false;
+            match self.driver.delete_rule(rule_id, &rule.revision).await {
+                Ok(()) => removal.router_unchanged = false,
+                Err(error) => {
+                    eprintln!("ip check: rule {} not deleted: {error}", rule_id.0);
+                    removal.all_gone = false;
+                    removal.router_unchanged &= error.left_router_unchanged();
+                }
             }
         }
         self.refresh();
-        removed
+        removal
     }
 
     /// Deletes check rules left on the router (F8), under the write lock so a
@@ -345,8 +394,11 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         if !state.rules.iter().any(is_check) {
             return;
         }
-        let _guard = self.lock_write().await;
-        self.remove_check_rules(state).await;
+        let guard = self.lock_write().await;
+        if self.remove_check_rules(state).await.router_unchanged {
+            // Every deletion was refused: the look at the router stays valid.
+            guard.release_unwritten();
+        }
     }
 
     /// Runs the one check after a VPN import (F9) for exits that are now
@@ -768,6 +820,130 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn answer_from_the_previous_check_is_retried() {
+        let driver = FakeDriver::new(RouterState {
+            networks: Vec::new(),
+            clients: Vec::new(),
+            exits: vec![
+                exit(WAN, ExitKind::Wan, &[WAN_IP]),
+                exit(VPN, ExitKind::WireGuard, &[]),
+                exit("vpn2", ExitKind::WireGuard, &[]),
+            ],
+            rules: Vec::new(),
+        });
+        let fetcher = FakeFetcher::new();
+        fetcher.set_lookup("ifconfig.co", Ok((vec!["8.8.8.8".parse().unwrap()], 60)));
+        let service = Service::new(driver, fetcher, Store::open_memory());
+        with_device(&service).await;
+        answer(&service, || Ok(ANSWER.into()));
+        let first = service.check_exit_ip(&vpn(), T0).await.unwrap();
+        assert_eq!(first.ip.to_string(), "203.0.113.9");
+
+        // The router still routes through the first exit's rule for a moment:
+        // its address is not the second exit's.
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        service
+            .fetcher()
+            .on_pinned(move |_, _| match counter.fetch_add(1, Ordering::SeqCst) {
+                0 => Ok(ANSWER.into()),
+                _ => Ok(r#"{"ip":"198.51.100.20"}"#.into()),
+            });
+        let second = service
+            .check_exit_ip(&ExitId("vpn2".into()), T0)
+            .await
+            .unwrap();
+        assert_eq!(second.ip.to_string(), "198.51.100.20");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        // The same exit checked again may keep its address: the first answer
+        // is taken.
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        service.fetcher().on_pinned(move |_, _| {
+            counter.fetch_add(1, Ordering::SeqCst);
+            Ok(r#"{"ip":"198.51.100.20"}"#.into())
+        });
+        let again = service
+            .check_exit_ip(&ExitId("vpn2".into()), T0)
+            .await
+            .unwrap();
+        assert_eq!(again.ip.to_string(), "198.51.100.20");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn exits_may_share_an_address() {
+        let driver = FakeDriver::new(RouterState {
+            networks: Vec::new(),
+            clients: Vec::new(),
+            exits: vec![
+                exit(WAN, ExitKind::Wan, &[WAN_IP]),
+                exit(VPN, ExitKind::WireGuard, &[]),
+                exit("vpn2", ExitKind::WireGuard, &[]),
+            ],
+            rules: Vec::new(),
+        });
+        let fetcher = FakeFetcher::new();
+        fetcher.set_lookup("ifconfig.co", Ok((vec!["8.8.8.8".parse().unwrap()], 60)));
+        let service = Service::new(driver, fetcher, Store::open_memory());
+        with_device(&service).await;
+        answer(&service, || Ok(ANSWER.into()));
+        service.check_exit_ip(&vpn(), T0).await.unwrap();
+
+        // The address stays long after the old rule is gone: it is the second exit's too.
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        service.fetcher().on_pinned(move |_, _| {
+            counter.fetch_add(1, Ordering::SeqCst);
+            Ok(ANSWER.into())
+        });
+        let second = service
+            .check_exit_ip(&ExitId("vpn2".into()), T0)
+            .await
+            .unwrap();
+        assert_eq!(second.ip.to_string(), "203.0.113.9");
+        assert_eq!(calls.load(Ordering::SeqCst), LINGERING_ANSWERS);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_previous_address_counts_only_in_a_row() {
+        let driver = FakeDriver::new(RouterState {
+            networks: Vec::new(),
+            clients: Vec::new(),
+            exits: vec![
+                exit(WAN, ExitKind::Wan, &[WAN_IP]),
+                exit(VPN, ExitKind::WireGuard, &[]),
+                exit("vpn2", ExitKind::WireGuard, &[]),
+            ],
+            rules: Vec::new(),
+        });
+        let fetcher = FakeFetcher::new();
+        fetcher.set_lookup("ifconfig.co", Ok((vec!["8.8.8.8".parse().unwrap()], 60)));
+        let service = Service::new(driver, fetcher, Store::open_memory());
+        with_device(&service).await;
+        answer(&service, || Ok(ANSWER.into()));
+        service.check_exit_ip(&vpn(), T0).await.unwrap();
+
+        // The old address four times, but never twice in a row.
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        service.fetcher().on_pinned(move |_, _| {
+            let ip = match counter.fetch_add(1, Ordering::SeqCst) {
+                7 => "198.51.100.20",
+                n if n % 2 == 0 => "203.0.113.9",
+                _ => WAN_IP,
+            };
+            Ok(format!(r#"{{"ip":"{ip}"}}"#))
+        });
+        let second = service
+            .check_exit_ip(&ExitId("vpn2".into()), T0)
+            .await
+            .unwrap();
+        assert_eq!(second.ip.to_string(), "198.51.100.20");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn ip_check_uses_the_detected_device() {
         let mut state = RouterState {
             networks: Vec::new(),
@@ -843,6 +1019,34 @@ mod tests {
         let rules = service.driver().state().rules;
         let names: Vec<_> = rules.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["Работа"]);
+    }
+
+    #[tokio::test]
+    async fn a_refused_sweep_leaves_the_router_look_valid_an_unsure_one_does_not() {
+        for (error, wrote) in [
+            (DriverError::Rejected("no".into()), false),
+            (DriverError::Conflict, false),
+            (DriverError::Unavailable("timeout".into()), true),
+            (DriverError::Unverified("read-back".into()), true),
+        ] {
+            let service = service_with(vec![rule("left", CHECK_RULE)]);
+            service.driver().fail_next(FakeOp::Delete, error.clone());
+            let state = service.observe(T0).await.unwrap();
+            let before = service.write_count();
+
+            service.sweep_checks(&state).await;
+
+            assert_eq!(service.write_count() != before, wrote, "{error}");
+        }
+        let service = service_with(vec![rule("left", CHECK_RULE)]);
+        let state = service.observe(T0).await.unwrap();
+        let before = service.write_count();
+        service.sweep_checks(&state).await;
+        assert_ne!(
+            service.write_count(),
+            before,
+            "a deletion that went through"
+        );
     }
 
     #[tokio::test(start_paused = true)]

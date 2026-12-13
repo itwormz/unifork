@@ -1,37 +1,36 @@
 [package]
 name = "unifork"
-version = "0.0.2"
+version = "0.0.3"
 edition = "2024"
 
 [features]
 fake-driver = []
 
 [dependencies]
-argon2 = { version = "0.5", features = ["std"] }
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "password-hash"] }
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "tokio"] }
-base64 = "0.22"
+base64 = "0.23"
 bytes = "1"
 futures-util = { version = "0.3", default-features = false }
-hickory-resolver = "0.25.2"
+hickory-resolver = "0.26.4"
 http-body-util = "0.1"
 idna = "1"
-ring = "0.17"
+aws-lc-rs = "1"
 flate2 = "1"
 tar = "0.4"
 tempfile = "3"
-sigstore-verify = { version = "=0.17.0", default-features = false, features = ["aws-lc-rs"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rustls-pemfile = "2"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
+sigstore-verify = { version = "=0.18.0", default-features = false, features = ["aws-lc-rs"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 semver = { version = "1", features = ["serde"] }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 url = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "net", "sync", "time"] }
-rusqlite = { version = "0.43.0", features = ["backup", "bundled"] }
+rusqlite = { version = "0.44.0", features = ["backup", "bundled"] }
 rust-embed = "8"
-rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem"] }
-tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs"] }
 rustls-native-certs = "0.8.5"
 
 [target.'cfg(unix)'.dependencies]

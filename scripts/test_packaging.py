@@ -64,8 +64,9 @@ class PackagingTest(unittest.TestCase):
         for source in (ROOT / "src").rglob("*.rs"):
             source_vars.update(
                 re.findall(
-                    # std::env::var and the local `var` helpers around it.
-                    r'\bvar(?:_os)?\s*\(\s*"(UNIFORK_[A-Z0-9_]+)"',
+                    # std::env::var, the local `var` helpers around it, and
+                    # `renamed_var` / `renamed_path` by its current name.
+                    r'\b(?:renamed_(?:var|path)|var(?:_os)?)\s*\(\s*"(UNIFORK_[A-Z0-9_]+)"',
                     source.read_text(),
                 )
             )

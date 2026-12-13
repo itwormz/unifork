@@ -98,14 +98,23 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 return;
             }
         }
-        let _guard = self.lock_write().await;
+        let guard = self.lock_write().await;
+        // A pass that moved no rule must not tell later steps of this look
+        // that the router changed under their read: drift would skip every look.
+        if !self.failover_locked(now, state).await {
+            guard.release_unwritten();
+        }
+    }
+
+    /// The pass under the write lock. Returns whether the router was written.
+    async fn failover_locked(&self, now: Timestamp, state: &RouterState) -> bool {
         // The peek above held no lock, so an apply or edit may have changed
         // the model since: judge on a fresh load.
         let model = match self.store.read(EffectiveModel::load).await {
             Ok(model) => model,
             Err(error) => {
                 eprintln!("failover: {error}");
-                return;
+                return false;
             }
         };
         let caps = self.driver.capabilities();
@@ -117,7 +126,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         // rules: a conflict or a switch judged on `state` could be false.
         if self.write_count() != read_at_write {
             self.forget_ineligible(&model);
-            return;
+            return false;
         }
         let pass = Pass {
             now,
@@ -134,6 +143,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         if wrote {
             self.refresh();
         }
+        wrote
     }
 
     /// Drops the watch notes of destinations that no longer take part, so
@@ -177,7 +187,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         if step == Step::AllDown {
             let news = self.watch().all_down.insert(id);
             if news {
-                let text = format!("«{name}»: все выходы недоступны");
+                let text = format!("\"{name}\": all exits are down");
                 self.record(
                     now,
                     Level::Warn,
@@ -193,7 +203,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         if step != Step::Foreign {
             let back = self.watch().all_down.remove(&id);
             if back {
-                let text = format!("«{name}»: выход снова доступен");
+                let text = format!("\"{name}\": an exit is available again");
                 self.record(now, Level::Info, kind::EXITS_BACK, &object, params(), text)
                     .await;
             }
@@ -229,7 +239,9 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         if matches != Some(true) {
             let news = self.watch().conflicts.insert(id);
             if news {
-                let text = format!("«{name}»: правило изменено на роутере, выход не переключён");
+                let text = format!(
+                    "\"{name}\": the rule was changed on the router, the exit was not switched"
+                );
                 self.record(
                     now,
                     Level::Warn,
@@ -251,7 +263,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             .await
         {
             eprintln!("failover: destination {}: {error}", id.0);
-            let text = format!("«{name}»: не удалось переключить выход");
+            let text = format!("\"{name}\": could not switch the exit");
             self.record(
                 now,
                 Level::Error,
@@ -261,7 +273,8 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 text,
             )
             .await;
-            return true;
+            // A refusal leaves the router as it was read: the look stays valid.
+            return !error.left_router_unchanged();
         }
         let active = to.clone();
         let saved = self
@@ -278,7 +291,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         let mut params = params();
         params.insert("from".into(), from.clone());
         params.insert("to".into(), to.clone());
-        let text = format!("«{name}»: выход «{from}» → «{to}»");
+        let text = format!("\"{name}\": exit \"{from}\" → \"{to}\"");
         self.record(now, Level::Info, kind::EXIT_SWITCHED, &object, params, text)
             .await;
         true
@@ -719,6 +732,27 @@ mod tests {
         assert_eq!(count(&service, "switch_failed").await, 1);
         let events = service.events(None, 1000).await.unwrap();
         assert!(!format!("{events:?}").contains("PRIVATE"));
+    }
+
+    #[tokio::test]
+    async fn a_refused_switch_leaves_the_router_look_valid_an_unsure_one_does_not() {
+        for (error, wrote) in [
+            (DriverError::Rejected("no".into()), false),
+            (DriverError::Conflict, false),
+            (DriverError::Unavailable("timeout".into()), true),
+            (DriverError::Unverified("read-back".into()), true),
+        ] {
+            let (service, _, _) = service().await;
+            service.driver().fail_next(FakeOp::Update, error.clone());
+            set(&service, A, ExitStatus::Disconnected);
+            let state = service.observe(T0 + 30).await.unwrap();
+            let before = service.write_count();
+
+            service.failover(T0 + 30, &state).await;
+
+            assert_eq!(live_exit(&service), A);
+            assert_eq!(service.write_count() != before, wrote, "{error}");
+        }
     }
 
     #[tokio::test]

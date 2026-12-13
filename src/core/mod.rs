@@ -3,9 +3,9 @@
 pub mod apply;
 pub mod events;
 pub mod failover;
-pub mod guard;
 pub mod import;
 pub mod ipcheck;
+pub mod overlap;
 pub mod plan;
 pub mod reason;
 pub mod refresh;
@@ -57,6 +57,11 @@ pub enum CoreError {
     OtherConfig,
     /// Delete refused: these destinations still lead to the exit.
     InUse(Vec<DestinationId>),
+    /// The destination's addresses carry no hand edit to resolve (any more).
+    NoHandEdit,
+    /// The router was written and the record of it was not saved; the next
+    /// look of the router saves it.
+    NotSaved(StoreError),
 }
 
 impl fmt::Display for CoreError {
@@ -69,10 +74,14 @@ impl fmt::Display for CoreError {
                 "destinations differ on the router from their applied state: {}",
                 joined(destinations)
             ),
-            CoreError::OtherConfig => f.write_str("версия от другой конфигурации"),
+            CoreError::OtherConfig => f.write_str("the version belongs to another configuration"),
             CoreError::InUse(destinations) => {
                 write!(f, "exit is used by destinations: {}", joined(destinations))
             }
+            CoreError::NoHandEdit => {
+                f.write_str("the router's addresses are no longer edited by hand")
+            }
+            CoreError::NotSaved(e) => write!(f, "{}: {e}", apply::NOT_SAVED),
         }
     }
 }
@@ -116,19 +125,33 @@ pub struct Service<D: RouterDriver, F: Fetcher> {
     watch: Mutex<Watch>,
     /// The machine's own MACs and local address, for self-detection.
     facts: Mutex<Arc<dyn LocalFacts>>,
+    /// The last IP check that succeeded: its rule may still route for a moment.
+    last_check: Mutex<Option<ipcheck::LastCheck>>,
     /// Reserved ranges the guards let through; only tests fill it.
     reserved_allowed: OnceLock<Vec<IpNet>>,
 }
 
-/// The write lock; letting it go counts one write.
+/// The write lock; letting it go counts one write, which tells router reads
+/// taken before it that the rules may have moved since.
 pub(crate) struct WriteGuard<'a> {
     writes: &'a AtomicU64,
+    counted: bool,
     _lock: tokio::sync::MutexGuard<'a, ()>,
+}
+
+impl WriteGuard<'_> {
+    /// Lets the lock go without counting a write: the holder wrote no router
+    /// rule, so reads taken before it still show the router as it is.
+    pub(crate) fn release_unwritten(mut self) {
+        self.counted = false;
+    }
 }
 
 impl Drop for WriteGuard<'_> {
     fn drop(&mut self) {
-        self.writes.fetch_add(1, Ordering::SeqCst);
+        if self.counted {
+            self.writes.fetch_add(1, Ordering::SeqCst);
+        }
     }
 }
 
@@ -190,6 +213,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             shown: Mutex::new(None),
             watch: Mutex::new(Watch::default()),
             facts: Mutex::new(Arc::new(SystemFacts)),
+            last_check: Mutex::new(None),
             reserved_allowed: OnceLock::new(),
         }
     }
@@ -228,6 +252,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
     pub(crate) async fn lock_write(&self) -> WriteGuard<'_> {
         WriteGuard {
             writes: &self.writes,
+            counted: true,
             _lock: self.write.lock().await,
         }
     }
@@ -359,8 +384,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             let (title, name) = labels
                 .get(id)
                 .map_or(("", None), |(t, n)| (t, n.as_deref()));
-            let (level, text, reason) = events::apply_event(title, result);
-            let params = events::params(name, reason.as_deref());
+            let (level, text, params) = events::apply_event(title, name, result);
             self.record(now, level, kind::APPLY, id, params, text).await;
         }
         Ok(report)
@@ -452,7 +476,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             kind::DISCARD,
             events::ROUTER,
             events::params(None, None),
-            "Черновики сброшены".into(),
+            "Drafts discarded".into(),
         )
         .await;
         Ok(())
@@ -468,7 +492,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             kind::REVERT,
             &object,
             events::params(Some(name), None),
-            format!("Изменения «{name}» отменены"),
+            format!("Changes to \"{name}\" reverted"),
         )
         .await;
     }
@@ -488,26 +512,22 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         if let Err(error) = &result {
             eprintln!("exit {}: toggle failed: {error}", id.0);
             let shown = name.as_deref().unwrap_or(&id.0);
-            let verb = if enabled {
-                "включить"
-            } else {
-                "выключить"
-            };
+            let verb = if enabled { "enable" } else { "disable" };
             self.record(
                 now,
                 Level::Error,
                 kind::EXIT_TOGGLE_FAILED,
                 &format!("exit:{}", id.0),
-                events::params(name.as_deref(), None),
-                format!("Не удалось {verb} выход «{shown}»"),
+                events::variant(events::params(name.as_deref(), None), verb),
+                format!("Could not {verb} exit \"{shown}\""),
             )
             .await;
         }
         result?;
         let (kind, text) = if enabled {
-            (kind::EXIT_ENABLED, "включён")
+            (kind::EXIT_ENABLED, "enabled")
         } else {
-            (kind::EXIT_DISABLED, "выключен")
+            (kind::EXIT_DISABLED, "disabled")
         };
         let shown = name.as_deref().unwrap_or(&id.0);
         self.record(
@@ -516,7 +536,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             kind,
             &format!("exit:{}", id.0),
             events::params(name.as_deref(), None),
-            format!("Выход «{shown}» {text}"),
+            format!("Exit \"{shown}\" {text}"),
         )
         .await;
         Ok(())
@@ -550,12 +570,12 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             Ok(()) => (
                 Level::Info,
                 kind::VPN_CREATED,
-                format!("VPN «{name}» создан"),
+                format!("VPN \"{name}\" created"),
             ),
             Err(_) => (
                 Level::Error,
                 kind::VPN_CREATE_FAILED,
-                format!("Не удалось создать VPN «{name}»"),
+                format!("Could not create VPN \"{name}\""),
             ),
         };
         self.record(
@@ -594,7 +614,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 kind::VPN_DELETE_FAILED,
                 &format!("exit:{}", id.0),
                 events::params(name.as_deref(), None),
-                format!("Не удалось удалить VPN «{shown}»"),
+                format!("Could not delete VPN \"{shown}\""),
             )
             .await;
         }
@@ -613,7 +633,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             kind::VPN_DELETED,
             &format!("exit:{}", id.0),
             events::params(name.as_deref(), None),
-            format!("VPN «{shown}» удалён"),
+            format!("VPN \"{shown}\" deleted"),
         )
         .await;
         Ok(())

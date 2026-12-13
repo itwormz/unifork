@@ -5,7 +5,9 @@
   import Button from "../ui/Button.svelte";
   import Icon from "../ui/Icon.svelte";
   import StatusPill from "../ui/StatusPill.svelte";
+  import { modals } from "../lib/shell/modals";
   import { toast } from "../lib/shell/toast.svelte";
+  import { divergedText } from "../lib/model/queue";
   import Confirm from "./Confirm.svelte";
 
   interface Props {
@@ -21,8 +23,47 @@
     /** Opens the rail on a narrow screen. */
     onmenu?: (button: HTMLButtonElement) => void;
     api?: Pick<typeof realApi, "discard">;
+    /** Destination names by id, to name the ones a refused discard is about. */
+    titles?: Record<number, string>;
+    /** Objects waiting for the user's choice: hand edits on the router. */
+    decisions?: { key: string; title: string }[];
+    /** Opens an object of `decisions`. */
+    onopen?: (key: string) => void;
   }
-  let { title, extra, online, age, pending, onApply, ondiscard, onmenu, api = realApi }: Props = $props();
+  let {
+    title,
+    extra,
+    online,
+    age,
+    pending,
+    onApply,
+    ondiscard,
+    onmenu,
+    api = realApi,
+    titles = {},
+    decisions = [],
+    onopen,
+  }: Props = $props();
+  let listOpen = $state(false);
+  let toggle = $state<HTMLButtonElement>();
+  // Open, the list sits above the drawer and takes Escape first.
+  $effect(() => {
+    if (!listOpen) return;
+    modals.open++;
+    return () => modals.open--;
+  });
+  /** Closes the list with the focus back on its button: the focused item goes with the list. */
+  function closeList() {
+    toggle?.focus();
+    listOpen = false;
+  }
+  /** Focus leaving the list and its button closes it. */
+  function leave(e: FocusEvent) {
+    const box = e.currentTarget as HTMLElement;
+    if (!box.contains(e.relatedTarget as Node | null)) listOpen = false;
+  }
+  /** A refusal that tells what to do next stays long enough to be read. */
+  const EXPLAINED_MS = 15000;
 
   let confirming = $state(false);
   let busy = $state(false);
@@ -35,7 +76,8 @@
       await api.discard();
       ondiscard();
     } catch (e) {
-      toast(realApi.errorText(e));
+      if (e instanceof realApi.ApiError && e.reason === "diverged") toast(divergedText(e.destinations ?? [], titles), EXPLAINED_MS);
+      else toast(realApi.errorText(e));
     } finally {
       busy = false;
     }
@@ -50,6 +92,39 @@
   <StatusPill {online} {age} />
   <span class="grow"></span>
   {@render extra?.()}
+  {#if decisions.length > 0}
+    <div class="decisions" onfocusout={leave}>
+      <button
+        type="button"
+        class="need"
+        bind:this={toggle}
+        aria-expanded={listOpen}
+        onclick={() => (listOpen = !listOpen)}
+        onkeydown={(e) => e.key === "Escape" && (listOpen = false)}
+      >
+        <Icon name="warning" size={14} />{t("top.decisions", { n: decisions.length })}
+      </button>
+      {#if listOpen}
+        <ul class="list">
+          {#each decisions as item (item.key)}
+            <li>
+              <button
+                type="button"
+                onclick={() => {
+                  // The drawer opened now gives the focus back to the list's button.
+                  closeList();
+                  onopen?.(item.key);
+                }}
+                onkeydown={(e) => e.key === "Escape" && closeList()}
+              >
+                <b>{item.title}</b><small>{t("top.decisionHandEdit")}</small>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
+  {/if}
   <div class="actions">
     <Button variant="secondary" disabled={pending === 0 || busy} onclick={() => (confirming = true)}>{t("top.discard")}</Button>
     <Button variant="primary" disabled={pending === 0} onclick={onApply}>{t("top.apply", { n: pending })}</Button>
@@ -87,6 +162,57 @@
   }
   .grow {
     flex: 1;
+  }
+  .decisions {
+    position: relative;
+    flex: none;
+  }
+  .need {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--warn-card);
+    color: var(--warning);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .list {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 20;
+    width: 300px;
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--card);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+  }
+  .list button {
+    display: block;
+    width: 100%;
+    padding: 7px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .list button:hover,
+  .list button:focus-visible {
+    background: var(--field);
+  }
+  .list small {
+    display: block;
+    color: var(--muted);
   }
   .actions {
     display: flex;

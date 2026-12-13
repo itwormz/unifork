@@ -395,7 +395,7 @@ function twoExits() {
 const grab = (c: HTMLElement, from: string, to: string) =>
   c.querySelector<SVGElement>(`.link[data-from="${from}"][data-to="${to}"] .grab`)!;
 const trash = (c: HTMLElement, from: string, to: string) =>
-  c.querySelector<SVGElement>(`.link[data-from="${from}"][data-to="${to}"] .trash`)!;
+  c.querySelector<SVGElement>(`.trash[data-from="${from}"][data-to="${to}"]`)!;
 
 test("port_drag_to_a_card_saves_the_link", async () => {
   const { container, api } = await show();
@@ -485,7 +485,7 @@ test("forbidden_link_shows_a_hint_and_sends_nothing", async () => {
 test("hover_trash_removes_the_link", async () => {
   const { container, api, onchanged } = await show();
   const can = trash(container, "group:1", "destination:1");
-  expect(can.getAttribute("aria-label")).toBe("Удалить связь");
+  expect(can.getAttribute("aria-label")).toBe("Удалить связь «Телефоны» → «Офис»");
   await fireEvent.click(can);
   expect(api.saveRouting).toHaveBeenCalledWith(1, { groups: [], exits: ["vpn1"], enabled: true, kill_switch: false });
   await vi.waitFor(() => expect(onchanged).toHaveBeenCalledTimes(1));
@@ -964,6 +964,58 @@ test("trash_shows_on_keyboard_focus", async () => {
   hit.blur();
   await tick();
   expect(shown(trash(container, "group:1", "destination:1"))).toBe(false);
+});
+
+test("hovering_a_link_shows_its_trash_alone_even_beside_the_selected_one", async () => {
+  const { container } = await show(model(), fakeApi(), vi.fn(async () => true), { kind: "link", link: { destination: 1, group: 1 } });
+  const shown = (el: Element) => el.classList.contains("shown");
+  const selected = trash(container, "group:1", "destination:1");
+  const other = trash(container, "group:1", "destination:3");
+  expect(shown(selected)).toBe(true);
+  const link = container.querySelector('.link[data-from="group:1"][data-to="destination:3"]')!;
+  await fireEvent.pointerEnter(link, { pointerType: "mouse" });
+  expect(shown(other)).toBe(true);
+  expect(shown(selected)).toBe(false);
+  await fireEvent.pointerLeave(link, { pointerType: "mouse" });
+  expect(shown(selected)).toBe(true);
+  expect(shown(other)).toBe(false);
+});
+
+test("pointing_at_a_trash_singles_out_the_link_it_removes", async () => {
+  const { container } = await show();
+  const line = (from: string, to: string) =>
+    container.querySelector(`.link[data-from="${from}"][data-to="${to}"] .line`)!;
+  const halo = () => container.querySelectorAll(".halo");
+  const can = trash(container, "group:1", "destination:1");
+  // Trashes lie above all the lines, so no neighbour's line can cover one.
+  expect(can.closest(".link")).toBeNull();
+  await fireEvent.pointerEnter(can, { pointerType: "mouse" });
+  expect(halo()).toHaveLength(1);
+  expect(halo()[0].closest(".link")!.getAttribute("data-to")).toBe("destination:1");
+  expect(line("group:1", "destination:1").classList.contains("dim")).toBe(false);
+  expect(line("group:1", "destination:3").classList.contains("dim")).toBe(true);
+  await fireEvent.pointerLeave(can, { pointerType: "mouse" });
+  expect(halo()).toHaveLength(0);
+  expect(line("group:1", "destination:3").classList.contains("dim")).toBe(false);
+});
+
+test("a_removed_link_leaves_no_link_singled_out", async () => {
+  const { container } = await show();
+  const line = container.querySelector('.link[data-from="group:1"][data-to="destination:3"] .line')!;
+  const can = trash(container, "group:1", "destination:1");
+  await fireEvent.pointerEnter(can, { pointerType: "mouse" });
+  expect(line.classList.contains("dim")).toBe(true);
+  // The trash goes with its link, without a pointerleave.
+  await fireEvent.click(can);
+  await tick();
+  expect(line.classList.contains("dim")).toBe(false);
+});
+
+test("touch_does_not_hover_a_link", async () => {
+  const { container } = await show();
+  const link = container.querySelector('.link[data-from="group:1"][data-to="destination:3"]')!;
+  await fireEvent.pointerEnter(link, { pointerType: "touch" });
+  expect(trash(container, "group:1", "destination:3").classList.contains("shown")).toBe(false);
 });
 
 test("unmounting_mid_long_press_leaves_no_timer", async () => {

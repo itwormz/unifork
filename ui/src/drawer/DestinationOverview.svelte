@@ -16,6 +16,9 @@
   import Select from "../ui/Select.svelte";
   import AddressList from "./AddressList.svelte";
   import DnsNow from "./DnsNow.svelte";
+  import HandEditNotice from "./HandEditNotice.svelte";
+  import OverlapNotice from "./OverlapNotice.svelte";
+  import { overlapsOf } from "../lib/model/overlaps";
 
   interface Props {
     model: Model;
@@ -26,8 +29,10 @@
     api?: Pick<typeof realApi, "previewDestination" | "saveRouting" | "revertDestination">;
     /** The model changed on the server: read it again. */
     onchanged: () => Promise<boolean> | void;
+    /** Open another object: the other side of an overlap. */
+    onopen?: (key: string) => void;
   }
-  let { model, entry, d, link, api = realApi, onchanged }: Props = $props();
+  let { model, entry, d, link, api = realApi, onchanged, onopen }: Props = $props();
 
   const groupName = (id: number) => model.groups.map(current).find((g) => g?.id === id)?.name ?? t("common.number", { id });
   const exitOf = (id: string) => model.exits.find((e) => e.id === id);
@@ -37,7 +42,7 @@
   };
   const wan = (id: string) => exitOf(id)?.kind === "Wan";
   const several = $derived(d.exits.length >= 2);
-  const source = $derived(d.kind === "List" ? d.list_url : d.domains.length ? d.domains.join(", ") : null);
+  const source = $derived(d.kind === "List" ? (d.list_url ? [d.list_url] : null) : d.domains.length ? d.domains : null);
   const updated = $derived(entry.freshness?.last_success ?? null);
   const on = (yes: boolean) => t(yes ? "bottom.on" : "bottom.off");
   const stateText = $derived(
@@ -108,13 +113,21 @@
 </script>
 
 {#if d.read_only}<p class="hint">{t("dest.readOnly", { reason: d.read_only })}</p>{/if}
+<!-- What waits for a choice first, then what only informs. -->
+{#if entry.hand_edit}
+  <!-- The edit is of the applied rule: Restore writes what the applied source tracks, a draft aside. -->
+  <HandEditNotice d={entry.applied ?? d} edit={entry.hand_edit} compact={overlapsOf(model, d.id).length > 0} {onchanged} />
+{/if}
+{#each overlapsOf(model, d.id) as overlap (`${overlap.a}:${overlap.b}`)}
+  <OverlapNotice {model} {overlap} id={d.id} {onopen} />
+{/each}
 <Section>
   <KeyValue label={t("common.type")} value={t(`dest.kind.${d.kind}`)} />
-  {#if source}<KeyValue label={t("bottom.source")} value={source} />{/if}
-  <KeyValue
-    label={t("bottom.addresses")}
-    value={entry.addresses.length + (updated !== null ? ` · ${t("bottom.updated", { when: new Date(updated * 1000).toLocaleString(lang.current) })}` : "")}
-  />
+  {#if source}<KeyValue label={t("bottom.source")} items={source} />{/if}
+  <KeyValue label={t("bottom.addresses")} value={String(entry.addresses.length)} />
+  {#if updated !== null}
+    <KeyValue label={t("bottom.updatedAt")} value={new Date(updated * 1000).toLocaleString(lang.current)} />
+  {/if}
   <KeyValue label={t("routing.enabled")} value={on(d.enabled)} />
   <KeyValue label={t("drawer.killSwitch")} value={on(d.kill_switch)} />
   <KeyValue label={t("drawer.state")} value={stateText} />

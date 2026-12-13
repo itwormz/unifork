@@ -1,5 +1,17 @@
 use std::process::Command;
 
+/// The binary with no environment, as a host without router settings runs
+/// it. A coverage run's profile path stays, so the profile is not written
+/// into the working directory.
+fn bare() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_unifork"));
+    command.env_clear();
+    if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+        command.env("LLVM_PROFILE_FILE", profile);
+    }
+    command
+}
+
 #[test]
 fn version_prints_build_metadata_on_one_line() {
     let result = Command::new(env!("CARGO_BIN_EXE_unifork"))
@@ -24,11 +36,7 @@ fn version_prints_build_metadata_on_one_line() {
 #[test]
 fn help_lists_commands_without_router_configuration() {
     for flag in ["--help", "-h"] {
-        let result = Command::new(env!("CARGO_BIN_EXE_unifork"))
-            .env_clear()
-            .arg(flag)
-            .output()
-            .expect("run unifork help");
+        let result = bare().arg(flag).output().expect("run unifork help");
 
         assert!(result.status.success());
         assert!(result.stderr.is_empty());
@@ -54,8 +62,7 @@ fn help_lists_commands_without_router_configuration() {
 
 #[test]
 fn unknown_command_returns_usage_error_without_router_configuration() {
-    let result = Command::new(env!("CARGO_BIN_EXE_unifork"))
-        .env_clear()
+    let result = bare()
         .arg("unknown-command")
         .output()
         .expect("run unifork with an unknown command");

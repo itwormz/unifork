@@ -60,13 +60,16 @@ jobs:
           branch="release/v$VERSION"
           existing=$(gh pr list --base main --head "$branch" --json url --jq '.[0].url // empty')
           if [[ -n "$existing" ]]; then
+            # A rerun still asks for the review of a PR made without the label.
+            gh pr edit "$existing" --add-label coderabbit-ready
             printf '%s\n' "$existing"
             exit 0
           fi
           gh auth setup-git --hostname github.com
           git push origin "HEAD:refs/heads/$branch"
+          # The label asks CodeRabbit to review every release PR (see .coderabbit.yaml).
           gh pr create --base main --head "$branch" --title "chore(release): v$VERSION" \
-            --body-file "$RUNNER_TEMP/release-notes.md"
+            --label coderabbit-ready --body-file "$RUNNER_TEMP/release-notes.md"
 
   # A tag pushed with GITHUB_TOKEN would not start release.yml. The release
   # token's push does, with the `push` event and tag ref the updater verifies.

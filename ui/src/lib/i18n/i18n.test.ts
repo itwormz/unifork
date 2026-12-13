@@ -66,15 +66,17 @@ afterEach(() => {
   lang.set("ru");
 });
 
-test("language_is_saved_then_browser_then_russian", () => {
+test("language_is_saved_then_russian_browser_then_english", () => {
   localStorage.clear();
-  vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
-  expect(detectLang()).toBe("en");
-  savePref("lang", "ru");
+  vi.spyOn(navigator, "language", "get").mockReturnValue("ru-RU");
   expect(detectLang()).toBe("ru");
+  savePref("lang", "en");
+  expect(detectLang()).toBe("en");
   localStorage.clear();
   vi.spyOn(navigator, "language", "get").mockReturnValue("de-DE");
-  expect(detectLang()).toBe("ru");
+  expect(detectLang()).toBe("en");
+  vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
+  expect(detectLang()).toBe("en");
   lang.set("en");
   expect(document.documentElement.lang).toBe("en");
   lang.set("ru");
@@ -96,6 +98,6 @@ test("language_survives_missing_storage", () => {
     },
   };
   vi.stubGlobal("localStorage", refusing);
-  vi.spyOn(navigator, "language", "get").mockReturnValue("ru-RU");
-  expect(detectLang()).toBe("ru");
+  vi.spyOn(navigator, "language", "get").mockReturnValue("de-DE");
+  expect(detectLang()).toBe("en");
 });

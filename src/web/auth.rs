@@ -4,7 +4,7 @@ use std::{io::Read, path::Path, sync::Arc};
 
 use argon2::{
     Argon2,
-    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
 use axum::{
     Form,
@@ -81,7 +81,7 @@ impl Auth {
         Auth::new(&user, &password_hash, &session_key(data_dir)?, secure)
     }
 
-    pub(super) fn settings_import_key(&self) -> ring::hmac::Key {
+    pub(super) fn settings_import_key(&self) -> aws_lc_rs::hmac::Key {
         self.sessions.settings_import_key()
     }
 
@@ -147,11 +147,10 @@ fn hash(password: &str) -> Result<String, Error> {
         return Err("the admin password must be at least 12 bytes".into());
     }
     let mut salt = [0; 16];
-    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut salt)
+    aws_lc_rs::rand::SecureRandom::fill(&aws_lc_rs::rand::SystemRandom::new(), &mut salt)
         .map_err(|_| "no system randomness")?;
-    let salt = SaltString::encode_b64(&salt)?;
     Ok(Argon2::default()
-        .hash_password(password.as_bytes(), &salt)?
+        .hash_password_with_salt(password.as_bytes(), &salt)?
         .to_string())
 }
 
@@ -162,7 +161,7 @@ const SESSION_KEY_FILE: &str = "session.key";
 fn session_key(data_dir: &Path) -> Result<String, Error> {
     let path = data_dir.join(SESSION_KEY_FILE);
     let mut bytes = [0; 32];
-    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes)
+    aws_lc_rs::rand::SecureRandom::fill(&aws_lc_rs::rand::SystemRandom::new(), &mut bytes)
         .map_err(|_| "no system randomness")?;
     let fresh: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
     match super::listen::write_private(&path, fresh.as_bytes()) {
@@ -192,15 +191,15 @@ pub(super) struct Credentials {
 
 pub(super) fn login_page(failed: bool) -> Response {
     let notice = if failed {
-        r#"<p class="error" role="alert">Неверный логин или пароль.</p>"#
+        r#"<p class="error" role="alert">Wrong user name or password.</p>"#
     } else {
         ""
     };
     let html = format!(
-        r#"<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UniFork · Вход</title>
+        r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UniFork · Sign in</title>
 {BRAND_HEAD}
 <style>html{{color-scheme:dark}}body{{margin:0;background:#10141c;color:#e9eff8;font:16px system-ui}}main{{max-width:380px;margin:12vh auto;padding:24px}}h1{{margin:0 0 14px}}h1 img{{display:block;width:208px;height:auto;margin-left:-9px}}form{{background:#1b2330;border:1px solid #364358;border-radius:12px;padding:20px}}label{{display:grid;gap:6px;margin:0 0 16px}}input,button{{font:inherit;border:1px solid #47566e;border-radius:7px;padding:9px;color:inherit;background:#10141c}}button{{background:#215bc9;cursor:pointer}}.error{{color:#ffb5b5}}</style>
-<main><h1><img src="/assets/brand/unifork/logo.svg" width="268" height="88" alt="UniFork"></h1><form action="/login" method="post"><h2>Вход</h2>{notice}<label>Логин<input name="user" autocomplete="username" required autofocus></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required></label><button>Войти</button></form></main></html>"#
+<main><h1><img src="/assets/brand/unifork/logo.svg" width="268" height="88" alt="UniFork"></h1><form action="/login" method="post"><h2>Sign in</h2>{notice}<label>User name<input name="user" autocomplete="username" required autofocus></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button>Sign in</button></form></main></html>"#
     );
     let status = if failed {
         StatusCode::UNAUTHORIZED
@@ -258,6 +257,16 @@ pub(super) async fn logout<D: RouterDriver, F: Fetcher>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hash_made_by_an_earlier_release_still_signs_in() {
+        // `unifork hash-password` of UniFork 0.0.2, built on argon2 0.5.
+        const EARLIER: &str = "$argon2id$v=19$m=19456,t=2,p=1$F8X/PsMH/vjnAKl4dB58Hg$yhJExw6O/wYbldVvydXtZaVJfvS1aj2A1TA9lW3npc4";
+        let parsed = PasswordHash::new(EARLIER).unwrap();
+        let verify = |password: &[u8]| Argon2::default().verify_password(password, &parsed);
+        assert!(verify(b"correct horse battery staple").is_ok());
+        assert!(verify(b"correct horse battery stapler").is_err());
+    }
 
     #[test]
     fn hash_is_required_and_the_user_defaults_to_admin() {

@@ -2,11 +2,11 @@
 mod file;
 mod stage;
 
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use ring::{
+use aws_lc_rs::{
     digest::{Context, Digest, SHA256},
     hmac,
 };
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
 
 use super::{
@@ -104,7 +104,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 ..Default::default()
             };
             let mut fingerprint = Context::new(&SHA256);
-            fingerprint.update(ring::digest::digest(&SHA256, &bytes).as_ref());
+            fingerprint.update(aws_lc_rs::digest::digest(&SHA256, &bytes).as_ref());
             fingerprint.update(&file::encode(&(
                 &model.groups,
                 &model.destinations,

@@ -23,8 +23,6 @@
   }
   let { model, entry, group, objectKey, api = realApi, onchanged, onopen }: Props = $props();
 
-  /** «3: a, b, c» or «—». */
-  const list = (names: string[]) => (names.length ? `${names.length}: ${names.join(", ")}` : "—");
   const members = $derived.by(() => {
     if (group.members === "All") return null;
     const { networks, devices } = group.members.Some;
@@ -59,8 +57,8 @@
 
 <Section>
   {#if members}
-    <KeyValue label={t("bottom.networks")} value={list(members.networks)} />
-    <KeyValue label={t("bottom.devices")} value={list(members.devices)} />
+    <KeyValue label={t("bottom.networks")} items={members.networks} />
+    <KeyValue label={t("bottom.devices")} items={members.devices} />
   {:else}
     <KeyValue label={t("bottom.devices")} value={t("model.allDevices")} />
   {/if}

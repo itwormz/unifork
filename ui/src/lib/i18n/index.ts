@@ -64,7 +64,7 @@ export const lang = {
   },
 };
 
-/** The saved language, else English for an English browser, else Russian. */
+/** The saved language, else Russian for a Russian browser, else English. */
 export function detectLang(): Lang {
   const saved = loadPref<unknown>("lang", null);
   if (saved === "ru" || saved === "en") return saved;
@@ -72,9 +72,9 @@ export function detectLang(): Lang {
   try {
     browser = navigator.language ?? "";
   } catch {
-    // No navigator: Russian.
+    // No navigator: English.
   }
-  return browser.toLowerCase().startsWith("en") ? "en" : "ru";
+  return browser.toLowerCase().startsWith("ru") ? "ru" : "en";
 }
 
 /** Applies the detected language at start-up without saving it. */

@@ -1,6 +1,7 @@
 //! Routing domain model: pure types and validation, no dependency on the rest of the crate.
 
 mod address;
+mod guard;
 mod source;
 
 use std::{
@@ -11,7 +12,8 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-pub use address::{AddressValue, IpNet, PortSpec, Ports};
+pub use address::{AddressValue, IpNet, PortSpec, Ports, overlapping_pairs, shared};
+pub use guard::{Candidate, GuardContext, guard, sharp_change};
 pub use source::{
     DomainMoved, DropReason, Dropped, NewResolution, RefreshSettings, RefreshStatus, Resolution,
     ResolutionId, ResolutionStatus,
