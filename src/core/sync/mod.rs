@@ -18,7 +18,7 @@ use super::{
     source::SourceConfig,
 };
 use crate::{
-    driver::{Capabilities, RouterDriver, RouterRule, RouterState},
+    driver::{Capabilities, RouterDriver, RouterRule, RouterState, RuleTarget},
     fetch::Fetcher,
     model::{
         DestinationId, ExitId, Group, Resolution, ResolutionId, ResolutionStatus, RuleId, Timestamp,
@@ -45,7 +45,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
     ) -> Result<SyncReport, CoreError> {
         let _guard = self.lock_write().await;
         let _ = now;
-        let result = self.sync_locked(id, false).await;
+        let result = self.sync_locked(id, None).await;
         self.refresh();
         result
     }
@@ -61,19 +61,19 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         let _ = now;
         let accepted = self.store.write(move |repo| accept(repo, id)).await?;
         let result = match accepted {
-            Some(destination) => self.sync_locked(destination, false).await,
+            Some(destination) => self.sync_locked(destination, None).await,
             None => Err(CoreError::OtherConfig),
         };
         self.refresh();
         result
     }
 
-    /// `over_hand_edit`: the user chose to write the Current version over a
-    /// rule changed outside UniFork.
+    /// `over_hand_edit`: the user chose to write the Current version over the
+    /// hand edit seen in this rule revision.
     async fn sync_locked(
         &self,
         id: DestinationId,
-        over_hand_edit: bool,
+        over_hand_edit: Option<&str>,
     ) -> Result<SyncReport, CoreError> {
         let model = self.store.read(EffectiveModel::load).await?;
         let entry = model.destinations.get(&id).filter(|e| written(e));
@@ -88,6 +88,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         let caps = self.driver.capabilities();
         let result = match step(&model, &state, &caps, entry, current, over_hand_edit) {
             Step::Skip(reason) => ItemResult::Skipped(vec![reason]),
+            Step::Moved => ItemResult::Conflict,
             Step::Record => record(&self.store, id, current.id).await,
             Step::Write(rule_id, rule, revision) => {
                 match self.driver.update_rule(&rule_id, &rule, &revision).await {
@@ -150,6 +151,8 @@ pub(super) fn pending_sync(model: &EffectiveModel) -> Vec<DestinationId> {
 /// What the destination's rule needs.
 enum Step {
     Skip(Reason),
+    /// The rule is no longer the revision the user decided on.
+    Moved,
     /// The router already has the version; only the record moves.
     Record,
     /// Update the rule, expecting the revision.
@@ -160,15 +163,15 @@ enum Step {
 /// gives (the expected one) and with the rule `current` gives (the desired
 /// one). Drafts are ruled out, so the applied destination and groups are the
 /// effective ones. The exit stays the live rule's while it is in the list:
-/// a sync changes addresses only. `over_hand_edit` writes whatever the rule
-/// holds now.
+/// a sync changes addresses only. `over_hand_edit` writes the addresses over
+/// the rule of that revision and keeps the rest of the rule as it is.
 fn step(
     model: &EffectiveModel,
     state: &RouterState,
     caps: &Capabilities,
     entry: &DestinationEntry,
     current: &Resolution,
-    over_hand_edit: bool,
+    over_hand_edit: Option<&str>,
 ) -> Step {
     let (Some(destination), Some(rule_id)) = (entry.stored.applied.as_ref(), &entry.rule_id) else {
         return Step::Skip(Reason::NeedsQueue);
@@ -198,25 +201,43 @@ fn step(
     if let Some(reason) = over_limit(&desired.target, caps) {
         return Step::Skip(reason);
     }
+    if let Some(revision) = over_hand_edit {
+        if live.revision != revision {
+            return Step::Moved;
+        }
+        // Only the addresses go back: whatever else the rule holds now is
+        // drift's to take in.
+        let (RuleTarget::Addresses { ports, .. }, RuleTarget::Addresses { values, .. }) =
+            (&live.target, desired.target)
+        else {
+            return Step::Skip(Reason::ChangedOnRouter);
+        };
+        let rule = RouterRule {
+            target: RuleTarget::Addresses {
+                values,
+                ports: ports.clone(),
+            },
+            ..live.clone()
+        };
+        return Step::Write(rule_id.clone(), Box::new(rule), live.revision.clone());
+    }
     if same_effect(&desired, live) {
         return Step::Record;
     }
-    if !over_hand_edit {
-        // Only a version of the same config tells what UniFork wrote for this one.
-        let synced = entry.synced.as_ref();
-        let synced = synced.filter(|v| v.config_hash == current.config_hash);
-        let Some(expected) = synced.and_then(|v| rule_for(v).ok()) else {
-            return Step::Skip(Reason::NeedsQueue);
-        };
-        if !same_effect(&expected, live) {
-            // A hand edit of the addresses waits for the user's choice and is
-            // journaled by drift; any other change is the sync's to report.
-            return Step::Skip(if hand_edit(entry, live).is_some() {
-                Reason::HandEdit
-            } else {
-                Reason::ChangedOnRouter
-            });
-        }
+    // Only a version of the same config tells what UniFork wrote for this one.
+    let synced = entry.synced.as_ref();
+    let synced = synced.filter(|v| v.config_hash == current.config_hash);
+    let Some(expected) = synced.and_then(|v| rule_for(v).ok()) else {
+        return Step::Skip(Reason::NeedsQueue);
+    };
+    if !same_effect(&expected, live) {
+        // A hand edit of the addresses waits for the user's choice and is
+        // journaled by drift; any other change is the sync's to report.
+        return Step::Skip(if hand_edit(entry, live).is_some() {
+            Reason::HandEdit
+        } else {
+            Reason::ChangedOnRouter
+        });
     }
     let rule = RouterRule {
         id: Some(rule_id.clone()),

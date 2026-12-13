@@ -10,6 +10,7 @@ export const EDIT: HandEdit = {
   added_count: 1,
   removed: [],
   removed_count: 0,
+  revision: "rev-1",
 };
 
 /** «Видео» (3) tracks its addresses by domains, and they were edited on the router. */

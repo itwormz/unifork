@@ -130,6 +130,7 @@ export const ru = {
   "handEdit.restoreGoesOn.domains": "Обновление по доменам продолжится",
   "handEdit.restoreGoesOn.list": "Обновление по ссылке продолжится",
   "handEdit.restore": "Вернуть {n} IP",
+  "handEdit.moved": "Правило на роутере уже изменилось: показаны новые данные, выберите ещё раз",
   "drift.field.name": "имя",
   "drift.field.enabled": "включено",
   "drift.field.kill_switch": "Kill Switch",

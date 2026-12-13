@@ -131,6 +131,7 @@ export const en: Record<keyof typeof ru, string> = {
   "handEdit.restoreGoesOn.domains": "Updates by domains go on",
   "handEdit.restoreGoesOn.list": "Updates from the list go on",
   "handEdit.restore": "Bring back {n} IP",
+  "handEdit.moved": "The rule on the router has changed since: the new state is shown, choose again",
   "drift.field.name": "name",
   "drift.field.enabled": "on/off",
   "drift.field.kill_switch": "Kill Switch",

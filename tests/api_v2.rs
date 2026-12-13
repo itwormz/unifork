@@ -1946,11 +1946,19 @@ async fn hand_edit_shows_on_the_model_and_can_be_kept() {
     assert_eq!(entry["hand_edit"]["added"], json!(["203.0.113.9/32"]));
 
     let path = format!("/api/v2/destinations/{id}/hand-edit/keep");
-    let (status, body) = h.send(Method::POST, &path, None).await;
+    let stale = json!({ "revision": "an older look" });
+    let (status, _) = h.send(Method::POST, &path, Some(stale)).await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "the rule moved since it was shown"
+    );
+    let seen = json!({ "revision": entry["hand_edit"]["revision"] });
+    let (status, body) = h.send(Method::POST, &path, Some(seen.clone())).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     let entry = h.destination_entry(id).await;
     assert_eq!(entry["hand_edit"], Value::Null);
     assert_eq!(entry["applied"]["kind"], "Addresses");
-    let (status, _) = h.send(Method::POST, &path, None).await;
+    let (status, _) = h.send(Method::POST, &path, Some(seen)).await;
     assert_eq!(status, StatusCode::CONFLICT, "nothing left to resolve");
 }

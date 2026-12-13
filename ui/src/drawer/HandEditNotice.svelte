@@ -26,17 +26,23 @@
   );
 
   let busy = $state(false);
-  let error = $state<string | null>(null);
+  /** A refused choice, told only beside the destination it was about. */
+  let failure = $state<{ id: number; text: string } | null>(null);
+  const error = $derived(failure?.id === d.id ? failure.text : null);
 
-  async function choose(action: (id: number) => Promise<void>) {
+  async function choose(action: (id: number, revision: string) => Promise<void>) {
     if (busy) return;
+    const id = d.id;
     busy = true;
-    error = null;
+    failure = null;
     try {
-      await action(d.id);
+      await action(id, edit.revision);
       await onchanged();
     } catch (e) {
-      error = realApi.errorText(e);
+      // 409: the rule moved on the router, or the edit is gone: show the new look.
+      const moved = e instanceof realApi.ApiError && e.status === 409;
+      failure = { id, text: moved ? t("handEdit.moved") : realApi.errorText(e) };
+      if (moved) await onchanged();
     } finally {
       busy = false;
     }

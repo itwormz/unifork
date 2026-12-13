@@ -24,7 +24,7 @@ use crate::{
             target_of,
         },
     },
-    driver::{RouterDriver, RouterRule, RouterState, RuleTarget},
+    driver::{DriverError, RouterDriver, RouterRule, RouterState, RuleTarget},
     fetch::Fetcher,
     model::{
         AddressEntry, AddressValue, Destination, DestinationId, DestinationKind, Group, GroupId,
@@ -81,10 +81,18 @@ pub struct HandEdit {
     /// Some of the tracked addresses the router lacks, and how many there are.
     removed: Vec<String>,
     removed_count: usize,
+    /// The router rule's revision the edit was seen in: Keep and Restore act
+    /// on this edit only, not on a later one the user has not seen.
+    revision: String,
 }
 
 impl HandEdit {
-    fn new(router: Vec<AddressValue>, tracked: &[AddressValue], tracked_at: Timestamp) -> HandEdit {
+    fn new(
+        router: Vec<AddressValue>,
+        tracked: &[AddressValue],
+        tracked_at: Timestamp,
+        revision: String,
+    ) -> HandEdit {
         let (on_router, by_tracking): (BTreeSet<_>, BTreeSet<_>) =
             (router.iter().collect(), tracked.iter().collect());
         let sample = |from: &BTreeSet<&AddressValue>, without: &BTreeSet<&AddressValue>| {
@@ -103,8 +111,18 @@ impl HandEdit {
             added_count,
             removed,
             removed_count,
+            revision,
         }
     }
+}
+
+/// What Keep found under the write lock.
+enum Kept {
+    /// Kept, under this destination name.
+    Done(String),
+    NoEdit,
+    /// The rule changed again since the user saw the edit.
+    Moved,
 }
 
 /// How the router differs from what UniFork wrote.
@@ -227,7 +245,12 @@ fn target_drift(
                 fields.insert(Field::Ports);
             }
             let (values, tracked, current) = hand_edit(entry, live)?;
-            Some(HandEdit::new(values.to_vec(), &tracked, current.created_at))
+            Some(HandEdit::new(
+                values.to_vec(),
+                &tracked,
+                current.created_at,
+                live.revision.clone(),
+            ))
         }
         DestinationKind::Addresses
         | DestinationKind::RouterDomains
@@ -652,7 +675,14 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
 
     /// Keeps the router's hand-edited addresses: the destination becomes a
     /// fixed list of them and is no longer tracked. The router is not written.
-    pub async fn keep_hand_edit(&self, id: DestinationId, now: Timestamp) -> Result<(), CoreError> {
+    /// `revision` is the rule's revision the user saw the edit in; a later
+    /// edit is a conflict, to be shown before it is kept.
+    pub async fn keep_hand_edit(
+        &self,
+        id: DestinationId,
+        revision: String,
+        now: Timestamp,
+    ) -> Result<(), CoreError> {
         let _guard = self.lock_write().await;
         let state = self.driver.read_state().await?;
         let name = self
@@ -660,11 +690,14 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
             .write(move |repo| {
                 let model = EffectiveModel::load(repo)?;
                 let Some(edit) = Drift::of(&model, &state).hand_edits.remove(&id) else {
-                    return Ok(None);
+                    return Ok(Kept::NoEdit);
                 };
+                if edit.revision != revision {
+                    return Ok(Kept::Moved);
+                }
                 let entry = &model.destinations[&id];
                 let Some(old) = entry.stored.applied.clone() else {
-                    return Ok(None);
+                    return Ok(Kept::NoEdit);
                 };
                 // Known entries keep the domain they came from.
                 let known: Vec<AddressEntry> =
@@ -682,11 +715,13 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 repo.adopt_destination(new.clone(), Some(&addresses))?;
                 repo.set_destination_synced(id, None)?;
                 keep_draft(repo, entry, &old, &new, &addresses)?;
-                Ok(Some(new.name))
+                Ok(Kept::Done(new.name))
             })
             .await?;
-        let Some(name) = name else {
-            return Err(CoreError::NoHandEdit);
+        let name = match name {
+            Kept::Done(name) => name,
+            Kept::NoEdit => return Err(CoreError::NoHandEdit),
+            Kept::Moved => return Err(CoreError::Driver(DriverError::Conflict)),
         };
         self.watch().hand_edits.as_mut().map(|s| s.remove(&id));
         self.record(
@@ -701,10 +736,13 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         Ok(())
     }
 
-    /// Writes the tracked addresses over a hand edit on the router.
+    /// Writes the tracked addresses over a hand edit on the router, and
+    /// nothing else of the rule. `revision` is the rule's revision the user
+    /// saw the edit in; a later change of the rule is a conflict.
     pub async fn restore_tracking(
         &self,
         id: DestinationId,
+        revision: String,
         now: Timestamp,
     ) -> Result<(), CoreError> {
         let _guard = self.lock_write().await;
@@ -720,7 +758,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
         if !edited {
             return Err(CoreError::NoHandEdit);
         }
-        let report = self.sync_locked(id, true).await;
+        let report = self.sync_locked(id, Some(&revision)).await;
         self.refresh();
         let report = report?;
         match report.items.first().map(|(_, result)| result) {
@@ -730,7 +768,7 @@ impl<D: RouterDriver, F: Fetcher> Service<D, F> {
                 return Err(CoreError::Store(StoreError::Invalid(reasons.join("; "))));
             }
             Some(ItemResult::Conflict) => {
-                return Err(CoreError::Driver(crate::driver::DriverError::Conflict));
+                return Err(CoreError::Driver(DriverError::Conflict));
             }
             Some(ItemResult::Failed(text)) => {
                 return Err(CoreError::Store(StoreError::Invalid(text.clone())));
@@ -765,8 +803,8 @@ mod tests {
                 rule_id, rule_of, service, set, setup, sites, targets, value,
             },
         },
-        driver::{DriverError, RouterDriver, fake::FakeOp},
-        model::{ExitId, Ports},
+        driver::{RouterDriver, fake::FakeOp},
+        model::{ExitId, PortSpec, Ports},
     };
 
     /// One look of the router watch at `now`; each look must use a later
@@ -1034,6 +1072,14 @@ mod tests {
         d
     }
 
+    /// The rule revision the hand edit of `d` is shown in.
+    async fn shown(service: &TestService, d: DestinationId) -> String {
+        hand_edits(&model(service).await, &service.driver().state())
+            .remove(&d)
+            .expect("a hand edit")
+            .revision
+    }
+
     #[tokio::test]
     async fn a_hand_edit_of_tracked_addresses_waits_for_a_choice() {
         let service = service();
@@ -1070,8 +1116,12 @@ mod tests {
         let service = service();
         let d = hand_edited(&service).await;
         let writes = service.driver().write_attempts();
+        let revision = shown(&service, d).await;
 
-        service.keep_hand_edit(d, NOW + 10).await.unwrap();
+        service
+            .keep_hand_edit(d, revision.clone(), NOW + 10)
+            .await
+            .unwrap();
 
         let model = model(&service).await;
         let entry = &model.destinations[&d];
@@ -1097,7 +1147,7 @@ mod tests {
         assert!(service.plan(NOW + 10).await.unwrap().is_empty());
         assert!(hand_edits(&model, &service.driver().state()).is_empty());
         assert!(matches!(
-            service.keep_hand_edit(d, NOW + 20).await,
+            service.keep_hand_edit(d, revision, NOW + 20).await,
             Err(CoreError::NoHandEdit)
         ));
     }
@@ -1106,8 +1156,12 @@ mod tests {
     async fn restoring_tracking_writes_the_tracked_addresses_back() {
         let service = service();
         let d = hand_edited(&service).await;
+        let revision = shown(&service, d).await;
 
-        service.restore_tracking(d, NOW + 10).await.unwrap();
+        service
+            .restore_tracking(d, revision, NOW + 10)
+            .await
+            .unwrap();
 
         assert_eq!(targets(&rule_of(&service, d).await), set(&["192.0.2.1"]));
         assert_eq!(applied(&service, d).await.kind, DestinationKind::Domains);
@@ -1115,6 +1169,63 @@ mod tests {
         assert_eq!(
             kinds(&service).await.last().unwrap(),
             kind::HAND_EDIT_RESTORED
+        );
+    }
+
+    #[tokio::test]
+    async fn restoring_tracking_puts_back_only_the_addresses() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let rule = rule_id(&service, d).await;
+        let web = Ports::new(vec![PortSpec::One(443)]).unwrap();
+        service.driver().external_edit(&rule, |r| {
+            if let RuleTarget::Addresses { ports, .. } = &mut r.target {
+                *ports = web.clone();
+            }
+            r.name = "Renamed by hand".into();
+        });
+        let revision = shown(&service, d).await;
+
+        service
+            .restore_tracking(d, revision, NOW + 10)
+            .await
+            .unwrap();
+
+        let rule = rule_of(&service, d).await;
+        assert_eq!(targets(&rule), set(&["192.0.2.1"]));
+        assert!(matches!(&rule.target, RuleTarget::Addresses { ports, .. } if *ports == web));
+        assert_eq!(rule.name, "Renamed by hand");
+    }
+
+    #[tokio::test]
+    async fn a_choice_about_an_older_look_of_the_rule_is_a_conflict() {
+        let service = service();
+        let d = hand_edited(&service).await;
+        let seen = shown(&service, d).await;
+        let rule = rule_id(&service, d).await;
+        service.driver().external_edit(&rule, |r| {
+            r.target = RuleTarget::Addresses {
+                values: vec![value("192.0.2.1"), value("198.51.100.7")],
+                ports: Ports::default(),
+            };
+        });
+        let writes = service.driver().write_attempts();
+
+        for result in [
+            service.keep_hand_edit(d, seen.clone(), NOW + 10).await,
+            service.restore_tracking(d, seen, NOW + 10).await,
+        ] {
+            assert!(matches!(
+                result,
+                Err(CoreError::Driver(DriverError::Conflict))
+            ));
+        }
+
+        assert_eq!(service.driver().write_attempts(), writes);
+        assert_eq!(applied(&service, d).await.kind, DestinationKind::Domains);
+        assert_eq!(
+            targets(&rule_of(&service, d).await),
+            set(&["192.0.2.1", "198.51.100.7"])
         );
     }
 

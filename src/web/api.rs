@@ -880,13 +880,20 @@ async fn refresh<D: RouterDriver, F: Fetcher>(
     Ok(Json(RefreshView::from(outcome)).into_response())
 }
 
+/// The hand edit a choice is about: the rule revision it was shown in.
+#[derive(Deserialize)]
+struct HandEditChoice {
+    revision: String,
+}
+
 /// Keeps the router's hand-edited addresses as a fixed list.
 async fn keep_hand_edit<D: RouterDriver, F: Fetcher>(
     State(app): AppState<D, F>,
     Path(id): Path<i64>,
+    Json(choice): Json<HandEditChoice>,
 ) -> ApiResult {
     app.core()
-        .keep_hand_edit(DestinationId(id), clock())
+        .keep_hand_edit(DestinationId(id), choice.revision, clock())
         .await?;
     Ok(done())
 }
@@ -895,9 +902,10 @@ async fn keep_hand_edit<D: RouterDriver, F: Fetcher>(
 async fn restore_tracking<D: RouterDriver, F: Fetcher>(
     State(app): AppState<D, F>,
     Path(id): Path<i64>,
+    Json(choice): Json<HandEditChoice>,
 ) -> ApiResult {
     app.core()
-        .restore_tracking(DestinationId(id), clock())
+        .restore_tracking(DestinationId(id), choice.revision, clock())
         .await?;
     Ok(done())
 }
