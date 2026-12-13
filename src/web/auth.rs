@@ -4,7 +4,7 @@ use std::{io::Read, path::Path, sync::Arc};
 
 use argon2::{
     Argon2,
-    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
 use axum::{
     Form,
@@ -149,9 +149,8 @@ fn hash(password: &str) -> Result<String, Error> {
     let mut salt = [0; 16];
     aws_lc_rs::rand::SecureRandom::fill(&aws_lc_rs::rand::SystemRandom::new(), &mut salt)
         .map_err(|_| "no system randomness")?;
-    let salt = SaltString::encode_b64(&salt)?;
     Ok(Argon2::default()
-        .hash_password(password.as_bytes(), &salt)?
+        .hash_password_with_salt(password.as_bytes(), &salt)?
         .to_string())
 }
 
@@ -258,6 +257,16 @@ pub(super) async fn logout<D: RouterDriver, F: Fetcher>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hash_made_by_an_earlier_release_still_signs_in() {
+        // `unifork hash-password` of UniFork 0.0.2, built on argon2 0.5.
+        const EARLIER: &str = "$argon2id$v=19$m=19456,t=2,p=1$F8X/PsMH/vjnAKl4dB58Hg$yhJExw6O/wYbldVvydXtZaVJfvS1aj2A1TA9lW3npc4";
+        let parsed = PasswordHash::new(EARLIER).unwrap();
+        let verify = |password: &[u8]| Argon2::default().verify_password(password, &parsed);
+        assert!(verify(b"correct horse battery staple").is_ok());
+        assert!(verify(b"correct horse battery stapler").is_err());
+    }
 
     #[test]
     fn hash_is_required_and_the_user_defaults_to_admin() {
