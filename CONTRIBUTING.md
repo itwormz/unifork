@@ -65,6 +65,38 @@ router state, addresses, credentials, and build output out of commits.
 
 ## Releasing
 
+### Checks before a release
+
+Run these on `dev` before preparing the release, besides the checks above.
+Each one looks only at what the release changes since `main`. Write their
+output outside the repository; `.gitignore` covers what lands in it by
+default.
+
+- **Coverage.** `cargo llvm-cov --features fake-driver --html` writes the
+  report to `target/llvm-cov/html`. Look for changed code that no test runs.
+- **Mutation testing.** Every surviving mutant gets a test, or a reason in the
+  pull request why it changes nothing a user can see.
+
+  ```sh
+  git diff origin/main -- '*.rs' > "$TMPDIR/release.diff"
+  cargo mutants --features fake-driver --in-diff "$TMPDIR/release.diff" \
+    -j 4 --output "$TMPDIR/mutants"
+  ```
+
+- **Review certificate.** [sem](https://ataraxy-labs.github.io/sem/) shows
+  changed signatures and the callers they leave behind, plus new module
+  cycles: `sem certify origin/main..dev` and
+  `sem certify origin/main..dev --arch --md`. Its telemetry stays on the
+  machine by default, and it sends nothing to its cloud unless
+  `sem cloud enable` is run.
+- **Workflows.** When `.github/workflows` changes, run `actionlint` and
+  `zizmor .github/workflows`.
+- **CodeRabbit.** CodeRabbit reviews at most 100 files, once an hour. Bring
+  changes into `dev` as a few large pull requests, each under that limit and
+  reviewed. The release pull request may then exceed it.
+
+### Steps
+
 1. Merge changes into `dev` and add release notes under `## [Unreleased]` in
    [CHANGELOG.md](CHANGELOG.md). The first release already has its
    `[0.0.1]` section. GitHub makes the manual workflow available once

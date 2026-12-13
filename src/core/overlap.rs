@@ -1110,6 +1110,37 @@ mod tests {
         assert_eq!(o.why, Some(Why::DeviceOverNetwork));
     }
 
+    /// The MacBook goes by the device rule; the guests by the address rule.
+    #[test]
+    fn a_winner_is_forecast_only_when_everyone_has_the_same() {
+        let rules = |router_for_mac: bool| {
+            let mut router = destination(1, DestinationKind::RouterDomains, 2, "wg");
+            router.domains = vec!["example.com".into()];
+            let mut domains = destination(2, DestinationKind::Domains, 1, "wan");
+            if router_for_mac {
+                router.groups.insert(GroupId(3));
+                domains.groups.insert(GroupId(3));
+            } else {
+                // The device rule also holds the addresses: it wins both.
+                router.kind = DestinationKind::Domains;
+                router.groups.insert(GroupId(3));
+                domains.kind = DestinationKind::RouterDomains;
+                domains.domains = vec!["example.com".into()];
+                domains.groups.insert(GroupId(3));
+            }
+            find_in(&[(router, video()), (domains, video())])
+        };
+
+        let split = rules(true);
+        assert_eq!(split.len(), 1);
+        assert_eq!(split[0].who.len(), 2, "{:?}", split[0].who);
+        assert_eq!((split[0].winner, split[0].why), (None, None));
+
+        let agreed = rules(false);
+        assert_eq!(agreed[0].who.len(), 2, "{:?}", agreed[0].who);
+        assert_eq!(agreed[0].winner, Some(DestinationId(1)));
+    }
+
     #[test]
     fn equal_rules_get_no_forecast() {
         let overlaps = find_in(&[

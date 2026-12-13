@@ -1388,6 +1388,22 @@ async fn source_limits_are_422() {
     }
 }
 
+#[tokio::test]
+async fn source_limits_take_exactly_the_most_allowed() {
+    let h = Harness::persistent().await;
+    let domains: Vec<String> = (0..100).map(|i| format!("h{i}.example.com")).collect();
+    let resolvers: Vec<String> = (1..=5).map(|i| format!("192.0.2.{i}")).collect();
+    for body in [
+        json!({"name": "Сто", "kind": "Domains", "domains": domains}),
+        json!({"name": "Пять", "kind": "Domains", "domains": ["a.example.com"], "resolvers": resolvers}),
+    ] {
+        let (status, text) = h
+            .send(Method::POST, "/api/v2/destinations", Some(body.clone()))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body} {text}");
+    }
+}
+
 /// Imported UniFi domain rules may hold up to 1000 domains; only the dynamic kinds are capped.
 #[tokio::test]
 async fn router_domains_keep_more_than_a_hundred() {

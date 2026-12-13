@@ -837,13 +837,20 @@ mod tests {
         assert_eq!(second.ip.to_string(), "198.51.100.20");
         assert_eq!(calls.load(Ordering::SeqCst), 2);
 
-        // The same exit checked again may keep its address.
-        answer(&service, || Ok(r#"{"ip":"198.51.100.20"}"#.into()));
+        // The same exit checked again may keep its address: the first answer
+        // is taken.
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        service.fetcher().on_pinned(move |_, _| {
+            counter.fetch_add(1, Ordering::SeqCst);
+            Ok(r#"{"ip":"198.51.100.20"}"#.into())
+        });
         let again = service
             .check_exit_ip(&ExitId("vpn2".into()), T0)
             .await
             .unwrap();
         assert_eq!(again.ip.to_string(), "198.51.100.20");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test(start_paused = true)]
