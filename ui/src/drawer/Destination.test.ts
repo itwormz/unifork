@@ -482,6 +482,20 @@ const mountOverview = (m: Model = model(), id = 1) => {
   return { api, onchanged };
 };
 const control = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+
+test("overview_lists_each_domain_on_its_line_and_the_update_time_apart", () => {
+  const m = model();
+  const d = m.destinations[0].applied!;
+  d.kind = "Domains";
+  d.domains = ["a.example", "b.example", "c.example", "d.example", "e.example", "f.example"];
+  m.destinations[0].freshness = { last_success: 1_800_000_000, stale: false, last_error: null, held: false, domain_moved: [] };
+  mountOverview(m);
+  const row = screen.getByText("Источник").parentElement!;
+  expect([...row.querySelectorAll(".item")].map((e) => e.textContent)).toEqual(d.domains.slice(0, 5));
+  expect(within(row).getByRole("button", { name: "ещё 1" })).toBeTruthy();
+  expect(screen.getByText("Адресов").parentElement!.querySelector(".value")!.textContent!.trim()).toMatch(/^\d+$/);
+  expect(screen.getByText("Обновлено")).toBeTruthy();
+});
 const twoExits = () => {
   const m = model();
   m.destinations[0].applied!.exits = ["vpn1", "vpn2"];

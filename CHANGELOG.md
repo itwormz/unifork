@@ -10,6 +10,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - Checking the IP of one VPN right after another no longer shows the previous VPN's address.
+- Long lists in the destination and group overviews (domains, networks, devices) show one item per line and fold after five, instead of a cut-off single line.
 
 ## [0.0.2] - 2026-12-12
 

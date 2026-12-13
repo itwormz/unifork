@@ -236,6 +236,14 @@ const mountGroup = (id: number, make?: (e: Stored<Group>) => void) => {
   return { m, entry, api, onchanged };
 };
 
+test("group_overview_lists_each_member_on_its_line", () => {
+  const macs = ["02:00:00:00:00:01", "02:00:00:00:00:02", "02:00:00:00:00:03"];
+  mountGroup(1, (e) => (e.applied!.members = { Some: { networks: [], devices: macs } }));
+  const row = screen.getByText("Устройства").parentElement!;
+  expect([...row.querySelectorAll(".item")].map((e) => e.textContent)).toEqual(["Pixel", "Laptop", "Camera"]);
+  expect(screen.getByText("Сети").parentElement!.textContent).toContain("—");
+});
+
 test("group_overview_shows_state_applied", () => {
   mountGroup(1);
   expect(screen.getByText("применено")).toBeTruthy();

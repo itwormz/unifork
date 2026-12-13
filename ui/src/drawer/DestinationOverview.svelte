@@ -37,7 +37,7 @@
   };
   const wan = (id: string) => exitOf(id)?.kind === "Wan";
   const several = $derived(d.exits.length >= 2);
-  const source = $derived(d.kind === "List" ? d.list_url : d.domains.length ? d.domains.join(", ") : null);
+  const source = $derived(d.kind === "List" ? (d.list_url ? [d.list_url] : null) : d.domains.length ? d.domains : null);
   const updated = $derived(entry.freshness?.last_success ?? null);
   const on = (yes: boolean) => t(yes ? "bottom.on" : "bottom.off");
   const stateText = $derived(
@@ -110,11 +110,11 @@
 {#if d.read_only}<p class="hint">{t("dest.readOnly", { reason: d.read_only })}</p>{/if}
 <Section>
   <KeyValue label={t("common.type")} value={t(`dest.kind.${d.kind}`)} />
-  {#if source}<KeyValue label={t("bottom.source")} value={source} />{/if}
-  <KeyValue
-    label={t("bottom.addresses")}
-    value={entry.addresses.length + (updated !== null ? ` · ${t("bottom.updated", { when: new Date(updated * 1000).toLocaleString(lang.current) })}` : "")}
-  />
+  {#if source}<KeyValue label={t("bottom.source")} items={source} />{/if}
+  <KeyValue label={t("bottom.addresses")} value={String(entry.addresses.length)} />
+  {#if updated !== null}
+    <KeyValue label={t("bottom.updatedAt")} value={new Date(updated * 1000).toLocaleString(lang.current)} />
+  {/if}
   <KeyValue label={t("routing.enabled")} value={on(d.enabled)} />
   <KeyValue label={t("drawer.killSwitch")} value={on(d.kill_switch)} />
   <KeyValue label={t("drawer.state")} value={stateText} />

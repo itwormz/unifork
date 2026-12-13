@@ -77,11 +77,11 @@
           {/each}
           {#if hidden(g) > 0 && !open[g.key]}
             <button type="button" class="link" onclick={() => (open[g.key] = true)}>
-              {t("addr.more", { n: hidden(g) })}
+              {t("list.more", { n: hidden(g) })}
             </button>
           {:else if open[g.key] && g.rows.length > SHOWN}
             <button type="button" class="link" onclick={() => (open[g.key] = false)}>
-              {t("addr.collapse")}
+              {t("list.collapse")}
             </button>
           {/if}
         {/if}
