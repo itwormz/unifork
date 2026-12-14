@@ -1,6 +1,7 @@
 //! Repository maintenance tasks, run as `cargo xtask <command>`.
 
 mod dockerhub;
+mod package;
 mod release;
 
 use std::path::PathBuf;
@@ -23,6 +24,19 @@ enum Command {
     /// Render or publish the README as the Docker Hub description.
     #[command(subcommand)]
     Dockerhub(Dockerhub),
+    /// Build a reproducible release tarball and print its path.
+    ///
+    /// Reads SOURCE_DATE_EPOCH for entry timestamps (default 0).
+    Package {
+        /// Stable SemVer without a v prefix
+        version: String,
+        /// Release target triple
+        target: String,
+        /// Built binary to ship
+        binary: PathBuf,
+        /// Directory to write the archive into
+        out_dir: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -88,6 +102,22 @@ fn run(cli: Cli) -> Result<(), String> {
             git_ref,
             description,
         }) => dockerhub::publish(&root(), &repository, &git_ref, &description),
+        Command::Package {
+            version,
+            target,
+            binary,
+            out_dir,
+        } => {
+            let epoch = match std::env::var("SOURCE_DATE_EPOCH") {
+                Ok(value) if !value.is_empty() => value
+                    .parse::<i64>()
+                    .map_err(|_| format!("SOURCE_DATE_EPOCH is not an integer: {value:?}"))?,
+                _ => 0,
+            };
+            let archive = package::package(&root(), &version, &target, &binary, &out_dir, epoch)?;
+            println!("{}", archive.display());
+            Ok(())
+        }
         Command::Release(Release::Notes { version }) => {
             println!("{}", release::notes(&root(), &version)?);
             Ok(())
