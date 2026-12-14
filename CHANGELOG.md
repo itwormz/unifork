@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-14
+
 ### Added
 
 - One-command Proxmox VE installation with optional VLAN, static IPv4, DNS, and resource settings. The container console shows the UniFork address and provides an `update` command.
@@ -71,3 +73,4 @@ and this project follows [Semantic Versioning](https://semver.org/).
 [0.0.2]: https://github.com/itwormz/unifork/releases/tag/v0.0.2
 [0.0.3]: https://github.com/itwormz/unifork/releases/tag/v0.0.3
 [0.0.4]: https://github.com/itwormz/unifork/releases/tag/v0.0.4
+[0.0.5]: https://github.com/itwormz/unifork/releases/tag/v0.0.5
