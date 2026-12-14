@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-14
+
 ### Added
 
 - Release images are also published on Docker Hub as `itwormz/unifork`: the same image index as on GHCR, with the same digest and attestation.
@@ -62,3 +64,4 @@ and this project follows [Semantic Versioning](https://semver.org/).
 [0.0.1]: https://github.com/itwormz/unifork/releases/tag/v0.0.1
 [0.0.2]: https://github.com/itwormz/unifork/releases/tag/v0.0.2
 [0.0.3]: https://github.com/itwormz/unifork/releases/tag/v0.0.3
+[0.0.4]: https://github.com/itwormz/unifork/releases/tag/v0.0.4
