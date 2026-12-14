@@ -61,14 +61,17 @@ fn credentials(get: impl Fn(&str) -> Option<String>) -> Result<(String, String),
     Ok((need("DOCKERHUB_USERNAME")?, need("DOCKERHUB_TOKEN")?))
 }
 
+/// Sends `body` to Docker Hub. `what` names the request in errors; the URL is
+/// left out because it carries the account name.
 fn call(
     agent: &ureq::Agent,
     patch: bool,
     url: &str,
+    what: &str,
     body: &Value,
     token: Option<&str>,
 ) -> Result<Value, String> {
-    let fail = |e: ureq::Error| format!("Docker Hub request to {url} failed: {e}");
+    let fail = |e: ureq::Error| format!("Docker Hub {what} failed: {e}");
     let mut request = if patch {
         agent.patch(url)
     } else {
@@ -81,7 +84,7 @@ fn call(
     response
         .body_mut()
         .read_json::<Value>()
-        .map_err(|e| format!("Docker Hub answered {url} with invalid JSON: {e}"))
+        .map_err(|e| format!("Docker Hub answered the {what} with invalid JSON: {e}"))
 }
 
 pub fn publish(
@@ -105,7 +108,14 @@ pub fn publish(
         .build()
         .into();
     let login = json!({"identifier": username, "secret": secret});
-    let token = call(&agent, false, &format!("{API}/auth/token"), &login, None)?["access_token"]
+    let token = call(
+        &agent,
+        false,
+        &format!("{API}/auth/token"),
+        "login",
+        &login,
+        None,
+    )?["access_token"]
         .as_str()
         .ok_or("Docker Hub did not return an access token")?
         .to_string();
@@ -115,13 +125,14 @@ pub fn publish(
         &agent,
         true,
         &format!("{API}/repositories/{hub}/"),
+        "description update",
         &body,
         Some(&token),
     )?;
     if saved["full_description"].as_str() != Some(full.as_str()) {
         return Err("Docker Hub did not keep the description it was sent".to_string());
     }
-    println!("Docker Hub description of {hub} is the README at {git_ref}");
+    println!("The Docker Hub description is the README at {git_ref}");
     Ok(())
 }
 
