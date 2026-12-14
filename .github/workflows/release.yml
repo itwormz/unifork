@@ -190,7 +190,7 @@ jobs:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           DESCRIPTION: ${{ github.event.repository.description }}
-        run: |
+        run: | # zizmor: ignore[use-trusted-publishing] -- publishes the Docker Hub description, not a package
           cargo +stable xtask dockerhub publish \
             --repository "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" --description "$DESCRIPTION"
 
