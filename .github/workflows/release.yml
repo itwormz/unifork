@@ -162,6 +162,29 @@ jobs:
           done
           exit 1
 
+  dockerhub-readme:
+    name: Show the README on Docker Hub
+    # Its own token: Docker Hub takes a description only from a token that may
+    # also delete, and only this job, with no third-party code, gets it.
+    needs: [dockerhub]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish the README as the description
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_README_TOKEN }}
+          DESCRIPTION: ${{ github.event.repository.description }}
+        run: |
+          python3 -B scripts/dockerhub_readme.py publish \
+            --repository "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" --description "$DESCRIPTION"
+
   publish:
     name: Publish GitHub Release
     needs: [validate, package, image, dockerhub]
