@@ -1,4 +1,4 @@
-use std::{path::PathBuf, process::ExitCode};
+use std::{path::PathBuf, process::ExitCode, sync::Arc};
 
 use unifork::{
     build_info::build_info,
@@ -83,10 +83,14 @@ async fn healthcheck() -> Result<(), Error> {
 /// Where the database, its backups, the session key and the self-signed
 /// certificate live: `UNIFORK_DATA_DIR`, by default the directory the systemd
 /// unit and the container image provide.
-fn data_dir() -> Result<PathBuf, Error> {
-    let dir = std::env::var_os("UNIFORK_DATA_DIR")
+fn data_path() -> PathBuf {
+    std::env::var_os("UNIFORK_DATA_DIR")
         .filter(|dir| !dir.is_empty())
-        .map_or_else(|| PathBuf::from("/var/lib/unifork"), PathBuf::from);
+        .map_or_else(|| PathBuf::from("/var/lib/unifork"), PathBuf::from)
+}
+
+fn data_dir() -> Result<PathBuf, Error> {
+    let dir = data_path();
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -99,13 +103,46 @@ fn data_dir() -> Result<PathBuf, Error> {
 
 async fn serve() -> Result<(), Error> {
     let dir = data_dir()?;
+    let ca = controller_ca()?;
+    let listen = web::Listen::from_env()?;
+    let tcp = Arc::new(tokio::net::TcpListener::bind(listen.bind()).await?);
+    let setup = if setup_enabled() {
+        Some(match web::setup::Settings::load(&dir)? {
+            Some(settings) => settings,
+            None => web::setup::run(&dir, ca.clone(), tcp.clone()).await?,
+        })
+    } else {
+        let config = Config::from_env()?;
+        if ca.is_none()
+            && controller_fingerprint(&dir, &config)?.is_none()
+            && let Ok(Some(fingerprint)) = UniFi::probe(config.url(), None).await
+        {
+            web::controller_access::run(&dir, config, fingerprint, tcp.clone()).await?;
+        }
+        None
+    };
+    let router = connect(&dir, setup.as_ref(), ca.as_deref())?;
     let store = Store::open(&dir.join("unifork.db"))?;
-    web::serve(Service::new(connect()?, NetFetcher::new(), store), &dir).await
+    web::serve(
+        Service::new(router, NetFetcher::new(), store),
+        &dir,
+        setup.as_ref(),
+        tcp,
+    )
+    .await
 }
 
 /// Diagnostic: reads the router once and prints what it found.
 async fn check() -> Result<(), Error> {
-    let state = connect()?.read_state().await?;
+    let dir = data_path();
+    let setup = if setup_enabled() {
+        Some(web::setup::Settings::load(&dir)?.ok_or("Complete first-run setup first")?)
+    } else {
+        None
+    };
+    let state = connect(&dir, setup.as_ref(), controller_ca()?.as_deref())?
+        .read_state()
+        .await?;
     let wan = state
         .exits
         .iter()
@@ -120,15 +157,56 @@ async fn check() -> Result<(), Error> {
     Ok(())
 }
 
-fn connect() -> Result<UniFi, Error> {
+fn setup_enabled() -> bool {
+    std::env::var("UNIFORK_SETUP").as_deref() == Ok("1")
+        && [
+            "UNIFORK_ADMIN_PASSWORD_HASH",
+            "UNIFORK_CONTROLLER_API_KEY",
+            "UNIFORK_TOKEN",
+        ]
+        .iter()
+        .all(|name| std::env::var_os(name).is_none_or(|value| value.is_empty()))
+}
+
+fn controller_ca() -> Result<Option<Vec<u8>>, Error> {
+    Ok(
+        renamed_path("UNIFORK_CONTROLLER_CA_FILE", "UNIFORK_CA_FILE")
+            .map(std::fs::read)
+            .transpose()?,
+    )
+}
+
+fn connect(
+    dir: &std::path::Path,
+    setup: Option<&web::setup::Settings>,
+    ca: Option<&[u8]>,
+) -> Result<UniFi, Error> {
+    if let Some(settings) = setup {
+        return settings.connect(ca);
+    }
     let config = Config::from_env()?;
-    let ca = renamed_path("UNIFORK_CONTROLLER_CA_FILE", "UNIFORK_CA_FILE")
-        .map(std::fs::read)
-        .transpose()?;
-    let fingerprint = std::env::var("UNIFORK_CONTROLLER_FINGERPRINT")
+    let fingerprint = if ca.is_some() {
+        env_fingerprint()?
+    } else {
+        controller_fingerprint(dir, &config)?
+    };
+    UniFi::connect_with_trust(config, ca, fingerprint)
+}
+
+fn env_fingerprint() -> Result<Option<Fingerprint>, Error> {
+    std::env::var("UNIFORK_CONTROLLER_FINGERPRINT")
         .ok()
         .filter(|value| !value.is_empty())
         .map(|value| Fingerprint::parse(&value))
-        .transpose()?;
-    UniFi::connect_with_trust(config, ca.as_deref(), fingerprint)
+        .transpose()
+}
+
+fn controller_fingerprint(
+    dir: &std::path::Path,
+    config: &Config,
+) -> Result<Option<Fingerprint>, Error> {
+    match env_fingerprint()? {
+        Some(pin) => Ok(Some(pin)),
+        None => web::controller_access::saved_fingerprint(dir, config),
+    }
 }

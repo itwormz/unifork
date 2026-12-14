@@ -3,7 +3,10 @@
 //! gateways present a self-signed certificate, so a failed check names the
 //! fingerprint the controller presented.
 
-use std::{fmt, sync::Arc};
+use std::{
+    fmt,
+    sync::{Arc, OnceLock},
+};
 
 use rustls::{
     ClientConfig, DigitallySignedStruct, Error, RootCertStore, SignatureScheme,
@@ -76,6 +79,7 @@ struct Verifier {
     /// `None` when there is nothing to chain to, as in an image without roots.
     chain: Option<Arc<WebPkiServerVerifier>>,
     pinned: Option<Fingerprint>,
+    observed: Option<Arc<OnceLock<Fingerprint>>>,
     algorithms: WebPkiSupportedAlgorithms,
 }
 
@@ -112,6 +116,9 @@ impl ServerCertVerifier for Verifier {
             },
             None => "no trusted roots".to_owned(),
         };
+        if let Some(observed) = &self.observed {
+            let _ = observed.set(presented);
+        }
         Err(Error::General(format!(
             "controller certificate is not trusted ({reason}); if this is your \
              controller, set {FINGERPRINT_VARIABLE}={presented}"
@@ -147,6 +154,21 @@ pub(super) fn client_config(
     ca: Option<&[u8]>,
     pinned: Option<Fingerprint>,
 ) -> Result<ClientConfig, super::Error> {
+    configure(ca, pinned, None)
+}
+
+pub(super) fn probe_config(
+    ca: Option<&[u8]>,
+    observed: Arc<OnceLock<Fingerprint>>,
+) -> Result<ClientConfig, super::Error> {
+    configure(ca, None, Some(observed))
+}
+
+fn configure(
+    ca: Option<&[u8]>,
+    pinned: Option<Fingerprint>,
+    observed: Option<Arc<OnceLock<Fingerprint>>>,
+) -> Result<ClientConfig, super::Error> {
     if ca.is_some() && pinned.is_some() {
         return Err(
             format!("set either UNIFORK_CONTROLLER_CA_FILE or {FINGERPRINT_VARIABLE}").into(),
@@ -160,6 +182,7 @@ pub(super) fn client_config(
     let verifier = Verifier {
         chain,
         pinned,
+        observed,
         algorithms: provider.signature_verification_algorithms,
     };
     Ok(ClientConfig::builder_with_provider(provider)
@@ -235,6 +258,7 @@ mod tests {
         let verifier = Verifier {
             chain: None,
             pinned: None,
+            observed: None,
             algorithms: rustls::crypto::aws_lc_rs::default_provider()
                 .signature_verification_algorithms,
         };
@@ -254,6 +278,7 @@ mod tests {
         let verifier = Verifier {
             chain: None,
             pinned: Some(Fingerprint::of(DER)),
+            observed: None,
             algorithms: rustls::crypto::aws_lc_rs::default_provider()
                 .signature_verification_algorithms,
         };

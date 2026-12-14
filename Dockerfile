@@ -14,6 +14,7 @@ COPY Cargo.toml Cargo.lock build.rs ./
 COPY src/ src/
 COPY assets/ assets/
 COPY --from=ui /ui/dist ui/dist
+COPY ui/src/styles/tokens.css ui/src/styles/tokens.css
 # The Alpine toolchain reports the native x86_64 or aarch64 musl target.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/work/target \
