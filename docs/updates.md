@@ -29,11 +29,11 @@ Each release includes:
 | `<archive>.sigstore.json` | The GitHub `actions/attest` Sigstore bundle for that exact archive, using the archive filename as the in-toto subject name. |
 
 After building the static musl binary, run
-`scripts/package-release.sh <version> <target-triple> <binary-path> <out-dir>`
-with Bash, Python 3 and gzip installed. Pass the version without the leading
+`cargo xtask package <version> <target-triple> <binary-path> <out-dir>`
+with Rust and cargo installed. Pass the version without the leading
 `v` and set `SOURCE_DATE_EPOCH` to the release commit timestamp in seconds.
-The script defaults to epoch 0 and prints the path of the finished archive.
-Run `python3 scripts/test_packaging.py` to check the archive and environment template.
+The command defaults to epoch 0 and prints the path of the finished archive.
+Run `cargo test --manifest-path xtask/Cargo.toml` to check the archive and environment template.
 
 On each native Alpine image build, pass `OCI_VERSION`, `UNIFORK_BUILD_COMMIT`
 and `UNIFORK_BUILD_DATE` for the release's version, source revision and creation

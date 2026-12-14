@@ -34,12 +34,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal
       - name: Prepare release metadata
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          python3 scripts/release_version.py prepare "$VERSION"
-          python3 scripts/release_version.py notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
+          cargo +stable xtask release prepare "$VERSION"
+          cargo +stable xtask release notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
           git add Cargo.toml Cargo.lock ui/package.json ui/package-lock.json CHANGELOG.md
           if ! git diff --cached --quiet; then
             git -c user.name="UniFork release automation" \
@@ -88,6 +90,8 @@ jobs:
           ref: ${{ github.event.pull_request.merge_commit_sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal
       - name: Validate the merged release
         id: release
         env:
@@ -96,7 +100,7 @@ jobs:
           version="${RELEASE_BRANCH#release/v}"
           [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           git merge-base --is-ancestor HEAD origin/main
-          python3 scripts/release_version.py notes "$version" > /dev/null
+          cargo +stable xtask release notes "$version" > /dev/null
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
       - name: Push the release tag
         env:

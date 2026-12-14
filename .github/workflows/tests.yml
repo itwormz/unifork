@@ -68,18 +68,42 @@ jobs:
       - run: cargo +stable test --locked --features fake-driver
 
   tooling:
-    name: Structure and packaging
-    runs-on: ubuntu-24.04
+    name: Structure and packaging (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check code structure
+        if: matrix.runner == 'ubuntu-24.04'
         run: |
           cargo +stable install --locked deslop-please --version 0.2.0
           deslop-please
-      - run: shellcheck scripts/package-release.sh
-      - run: python3 scripts/test_packaging.py
-      - run: python3 -B scripts/test_release_version.py
-      - run: python3 -B scripts/test_dockerhub_readme.py
+      - name: Install Rust components
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('xtask/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-
+      - run: cargo +stable fmt --manifest-path xtask/Cargo.toml --check
+      - run: cargo +stable clippy --locked --manifest-path xtask/Cargo.toml --all-targets -- -D warnings
+      - run: cargo +stable test --locked --manifest-path xtask/Cargo.toml
+      - name: Check release notes for the current version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          cargo +stable xtask release notes "$version" > /dev/null
+      - name: Package a sample archive
+        env:
+          SOURCE_DATE_EPOCH: '1712345678'
+        run: |
+          printf 'x\n' > "$RUNNER_TEMP/bin"
+          cargo +stable xtask package 0.0.0 "$(uname -m)-unknown-linux-musl" "$RUNNER_TEMP/bin" "$RUNNER_TEMP/dist"

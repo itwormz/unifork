@@ -48,8 +48,9 @@ cargo clippy --all-targets --features fake-driver -- -D warnings
 cargo test --features fake-driver
 (cd ui && npm test && npx svelte-check && npm run build)
 deslop-please
-python3 scripts/test_packaging.py
-python3 -B scripts/test_release_version.py
+cargo fmt --manifest-path xtask/Cargo.toml --check
+cargo clippy --manifest-path xtask/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path xtask/Cargo.toml
 ```
 
 Regenerate screenshots with `npm --prefix scripts/screenshots ci && npm --prefix scripts/screenshots exec -- playwright install chromium && npm --prefix scripts/screenshots run shoot`.
