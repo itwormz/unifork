@@ -22,3 +22,4 @@ AGENTS.local.md
 *.profdata
 lcov.info
 /mutants.out*/
+/xtask/target/
