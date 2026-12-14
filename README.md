@@ -25,7 +25,7 @@ UniFork shows on one map which devices go to which destinations and through whic
 [![Sponsor on GitHub](https://img.shields.io/badge/Sponsor%20on%20GitHub-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/itwormz)
 [![Donate with crypto](https://img.shields.io/badge/Donate%20with%20crypto-5b5bd6)](https://nowpayments.io/donation/itworm)
 
-![Routing map](docs/screenshots/map-dark.png)
+![Adding a destination on the routing map and applying it](docs/screenshots/demo.gif)
 
 ## ✨ Features
 
@@ -42,6 +42,7 @@ UniFork shows on one map which devices go to which destinations and through whic
 <details>
 <summary>📸 More screenshots</summary>
 
+![Routing map](docs/screenshots/map-dark.png)
 ![Routing map in light mode](docs/screenshots/map-light.png)
 ![Data settings](docs/screenshots/settings-data.png)
 
