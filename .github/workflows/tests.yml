@@ -68,7 +68,7 @@ jobs:
       - run: cargo +stable test --locked --features fake-driver
 
   tooling:
-    name: Structure and packaging (${{ matrix.runner }})
+    name: ${{ matrix.runner == 'ubuntu-24.04-arm' && 'Structure and packaging (arm)' || 'Structure and packaging' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
