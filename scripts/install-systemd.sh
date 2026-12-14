@@ -25,6 +25,11 @@ fi
 
 tag=${1:-}
 version_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+latest_tag() {
+    local url
+    url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/itwormz/unifork/releases/latest) &&
+        printf '%s\n' "${url##*/}"
+}
 install -d -o root -g root -m 0755 /etc/unifork
 pending=/etc/unifork/.pending-release
 start_setup=0
@@ -32,8 +37,7 @@ if [[ -f $pending ]]; then
     read -r tag start_setup < "$pending"
     echo "Resuming UniFork installation of $tag..."
 elif [[ ${0##*/} == update ]]; then
-    tag=$(curl -fsSL https://api.github.com/repos/itwormz/unifork/releases/latest |
-        python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')
+    tag=$(latest_tag)
     if [[ ! $tag =~ $version_pattern || ! -x /opt/unifork/unifork ]]; then
         echo "Could not identify the latest stable release or the installed UniFork binary." >&2
         exit 1

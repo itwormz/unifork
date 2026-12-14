@@ -1,0 +1,464 @@
+//! Prepare and validate UniFork's stable release metadata.
+
+use std::fs;
+use std::ops::Range;
+use std::path::Path;
+use std::sync::LazyLock;
+
+use regex::Regex;
+use serde_json::Value as Json;
+use toml_edit::{DocumentMut, Item, Table, Value};
+
+const CHANGELOG: &str = "CHANGELOG.md";
+const MANIFEST: &str = "Cargo.toml";
+const CARGO_LOCK: &str = "Cargo.lock";
+const PACKAGE: &str = "ui/package.json";
+const NPM_LOCK: &str = "ui/package-lock.json";
+const NO_VERSION_LINE: &str = "Could not locate the UniFork version line in the Cargo metadata";
+
+static SEMVER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$").unwrap());
+static SECTION_END: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^(?:## |\[[^\]\n]+\]: )").unwrap());
+
+fn version_parts(version: &str) -> Result<(u64, u64, u64), String> {
+    let error = || format!("Expected a stable version (X.Y.Z), got {version:?}");
+    let caps = SEMVER.captures(version).ok_or_else(error)?;
+    let part = |i: usize| caps[i].parse::<u64>().map_err(|_| error());
+    Ok((part(1)?, part(2)?, part(3)?))
+}
+
+/// Reads a file with CRLF line endings turned into LF, as Python's text mode
+/// did, so the line-anchored patterns below match either kind of file.
+fn read(root: &Path, path: &str) -> Result<String, String> {
+    fs::read_to_string(root.join(path))
+        .map(|text| text.replace("\r\n", "\n"))
+        .map_err(|error| format!("Cannot read {path}: {error}"))
+}
+
+fn write(root: &Path, path: &str, contents: &str) -> Result<(), String> {
+    fs::write(root.join(path), contents).map_err(|error| format!("Cannot write {path}: {error}"))
+}
+
+fn parse_toml(path: &str, text: &str) -> Result<DocumentMut, String> {
+    text.parse()
+        .map_err(|error| format!("Cannot parse {path}: {error}"))
+}
+
+fn parse_json(path: &str, text: &str) -> Result<Json, String> {
+    serde_json::from_str(text).map_err(|error| format!("Cannot parse {path}: {error}"))
+}
+
+/// The UniFork entry of Cargo.lock: named `unifork` and not from a registry.
+fn locked_package(lock: &mut DocumentMut) -> Result<&mut Table, String> {
+    let packages = lock
+        .get_mut("package")
+        .and_then(Item::as_array_of_tables_mut)
+        .ok_or(NO_VERSION_LINE)?;
+    let mut matches = packages.iter_mut().filter(|table| {
+        table.get("name").and_then(Item::as_str) == Some("unifork") && !table.contains_key("source")
+    });
+    match (matches.next(), matches.next()) {
+        (Some(table), None) => Ok(table),
+        _ => Err(NO_VERSION_LINE.into()),
+    }
+}
+
+/// Replaces a TOML string value, keeping its surrounding whitespace and comments.
+fn set_version(item: &mut Item, version: &str) -> Result<(), String> {
+    let old = item.as_value().ok_or(NO_VERSION_LINE)?;
+    let mut new = Value::from(version);
+    *new.decor_mut() = old.decor().clone();
+    *item = Item::Value(new);
+    Ok(())
+}
+
+fn json_at<'a>(json: &'a mut Json, path: &[&str]) -> Result<&'a mut Json, String> {
+    let mut node = json;
+    for key in path {
+        node = node
+            .get_mut(*key)
+            .ok_or_else(|| format!("Missing {} in the UI manifests", path.join(".")))?;
+    }
+    Ok(node)
+}
+
+fn to_json_text(json: &Json) -> String {
+    let mut text = serde_json::to_string_pretty(json).expect("JSON values always serialize");
+    text.push('\n');
+    text
+}
+
+struct Metadata {
+    version: String,
+    manifest: DocumentMut,
+    cargo_lock: DocumentMut,
+    package: Json,
+    npm_lock: Json,
+}
+
+fn read_metadata(root: &Path) -> Result<Metadata, String> {
+    let manifest = parse_toml(MANIFEST, &read(root, MANIFEST)?)?;
+    let mut cargo_lock = parse_toml(CARGO_LOCK, &read(root, CARGO_LOCK)?)?;
+    let mut package = parse_json(PACKAGE, &read(root, PACKAGE)?)?;
+    let mut npm_lock = parse_json(NPM_LOCK, &read(root, NPM_LOCK)?)?;
+
+    let version = manifest["package"]["version"]
+        .as_str()
+        .ok_or("Cargo.toml has no package.version")?
+        .to_string();
+    version_parts(&version)?;
+    let locked = locked_package(&mut cargo_lock)?
+        .get("version")
+        .and_then(Item::as_str)
+        .map(str::to_string);
+    let versions = [
+        locked,
+        json_at(&mut package, &["version"])?
+            .as_str()
+            .map(str::to_string),
+        json_at(&mut npm_lock, &["version"])?
+            .as_str()
+            .map(str::to_string),
+        json_at(&mut npm_lock, &["packages", "", "version"])?
+            .as_str()
+            .map(str::to_string),
+    ];
+    if versions
+        .iter()
+        .any(|v| v.as_deref() != Some(version.as_str()))
+    {
+        return Err("Versions disagree across Cargo.toml, Cargo.lock and the UI manifests".into());
+    }
+    Ok(Metadata {
+        version,
+        manifest,
+        cargo_lock,
+        package,
+        npm_lock,
+    })
+}
+
+pub fn read_version(root: &Path) -> Result<String, String> {
+    Ok(read_metadata(root)?.version)
+}
+
+struct Section {
+    /// Byte range of the heading line.
+    heading: Range<usize>,
+    /// Byte offset where the section body ends.
+    end: usize,
+    notes: String,
+}
+
+fn section(text: &str, label: &str) -> Result<Option<Section>, String> {
+    let heading = Regex::new(&format!(
+        r"(?m)^## \[{}\](?: - \d{{4}}-\d{{2}}-\d{{2}})?[ \t]*$",
+        regex::escape(label)
+    ))
+    .expect("escaped label is a valid pattern");
+    let mut matches = heading.find_iter(text);
+    let Some(found) = matches.next() else {
+        return Ok(None);
+    };
+    if matches.next().is_some() {
+        return Err(format!("Duplicate changelog section for {label}"));
+    }
+    // Link definitions remain at the bottom of the changelog.
+    let end = SECTION_END
+        .find(&text[found.end()..])
+        .map_or(text.len(), |m| found.end() + m.start());
+    Ok(Some(Section {
+        heading: found.range(),
+        end,
+        notes: text[found.end()..end].trim().to_string(),
+    }))
+}
+
+pub fn prepare(root: &Path, version: &str, date: &str) -> Result<(), String> {
+    let target = version_parts(version)?;
+    let Metadata {
+        version: current,
+        mut manifest,
+        mut cargo_lock,
+        mut package,
+        mut npm_lock,
+    } = read_metadata(root)?;
+    if target < version_parts(&current)? {
+        return Err("Release version must not go backwards".into());
+    }
+
+    let changelog = read(root, CHANGELOG)?;
+    let header = format!("## [{version}] - {date}");
+    if let Some(released) = section(&changelog, version)? {
+        let unreleased_notes = section(&changelog, "Unreleased")?.map(|s| s.notes);
+        if version != current
+            || released.notes.is_empty()
+            || unreleased_notes.is_some_and(|notes| !notes.is_empty())
+        {
+            return Err(format!("Changelog already has a section for {version}"));
+        }
+        // The first release already has its version and notes.
+        if changelog[released.heading.clone()] == format!("## [{version}]") {
+            let dated = format!(
+                "{}{header}{}",
+                &changelog[..released.heading.start],
+                &changelog[released.heading.end..]
+            );
+            write(root, CHANGELOG, &dated)?;
+        }
+        return Ok(());
+    }
+
+    let unreleased = section(&changelog, "Unreleased")?
+        .filter(|s| !s.notes.is_empty())
+        .ok_or("Add release notes under ## [Unreleased]")?;
+    let mut changelog = format!(
+        "{}## [Unreleased]\n\n{header}\n\n{}\n\n{}",
+        &changelog[..unreleased.heading.start],
+        unreleased.notes,
+        &changelog[unreleased.end..]
+    )
+    .trim_end()
+    .to_string();
+    changelog.push('\n');
+    let link = Regex::new(&format!(r"(?m)^\[{}\]:", regex::escape(version)))
+        .expect("escaped version is a valid pattern");
+    if !link.is_match(&changelog) {
+        changelog.push_str(&format!(
+            "[{version}]: https://github.com/itwormz/unifork/releases/tag/v{version}\n"
+        ));
+    }
+
+    set_version(&mut manifest["package"]["version"], version)?;
+    set_version(&mut locked_package(&mut cargo_lock)?["version"], version)?;
+    *json_at(&mut package, &["version"])? = version.into();
+    *json_at(&mut npm_lock, &["version"])? = version.into();
+    *json_at(&mut npm_lock, &["packages", "", "version"])? = version.into();
+
+    // Everything is validated; only now touch the disk.
+    write(root, MANIFEST, &manifest.to_string())?;
+    write(root, CARGO_LOCK, &cargo_lock.to_string())?;
+    write(root, PACKAGE, &to_json_text(&package))?;
+    write(root, NPM_LOCK, &to_json_text(&npm_lock))?;
+    write(root, CHANGELOG, &changelog)
+}
+
+pub fn notes(root: &Path, version: &str) -> Result<String, String> {
+    version_parts(version)?;
+    let current = read_version(root)?;
+    if current != version {
+        return Err(format!("Expected tag v{current}, got v{version}"));
+    }
+    section(&read(root, CHANGELOG)?, version)?
+        .map(|s| s.notes)
+        .filter(|notes| !notes.is_empty())
+        .ok_or_else(|| format!("Missing changelog notes for {version}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+
+    const MANIFEST: &str = "Cargo.toml";
+    const CARGO_LOCK: &str = "Cargo.lock";
+    const PACKAGE: &str = "ui/package.json";
+    const NPM_LOCK: &str = "ui/package-lock.json";
+    const CHANGELOG: &str = "CHANGELOG.md";
+    const METADATA: [&str; 4] = [MANIFEST, CARGO_LOCK, PACKAGE, NPM_LOCK];
+    const FILES: [&str; 5] = [MANIFEST, CARGO_LOCK, PACKAGE, NPM_LOCK, CHANGELOG];
+    const DATE: &str = "2026-12-12";
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        root: PathBuf,
+        current: String,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().to_path_buf();
+            fs::create_dir(root.join("ui")).unwrap();
+            for file in METADATA {
+                fs::copy(crate::root().join(file), root.join(file)).unwrap();
+            }
+            let current = read_version(&root).unwrap();
+            let fixture = Fixture {
+                _dir: dir,
+                root,
+                current,
+            };
+            fixture.write_changelog(&format!(
+                "# Changelog\n\n## [Unreleased]\n\n### Fixed\n\n- A fix.\n\n\
+                 ## [{0}]\n\n- Initial release.\n\n[{0}]: https://example.com/previous\n",
+                fixture.current
+            ));
+            fixture
+        }
+
+        fn write_changelog(&self, contents: &str) {
+            fs::write(self.root.join(CHANGELOG), contents).unwrap();
+        }
+
+        fn read(&self, file: &str) -> String {
+            fs::read_to_string(self.root.join(file)).unwrap()
+        }
+
+        fn snapshot(&self) -> Vec<Vec<u8>> {
+            FILES
+                .iter()
+                .map(|file| fs::read(self.root.join(file)).unwrap())
+                .collect()
+        }
+
+        fn next(&self) -> String {
+            let major: u64 = self.current.split('.').next().unwrap().parse().unwrap();
+            format!("{}.0.0", major + 1)
+        }
+    }
+
+    #[test]
+    fn bump_updates_metadata_and_moves_notes() {
+        let f = Fixture::new();
+        let (cur, next) = (f.current.clone(), f.next());
+        prepare(&f.root, &next, DATE).unwrap();
+        assert_eq!(read_version(&f.root).unwrap(), next);
+        assert_eq!(notes(&f.root, &next).unwrap(), "### Fixed\n\n- A fix.");
+        let changelog = f.read(CHANGELOG);
+        assert!(changelog.contains(&format!("## [Unreleased]\n\n## [{next}] - {DATE}\n")));
+        assert!(changelog.contains(&format!("## [{cur}]\n\n- Initial release.")));
+        assert!(changelog.contains(&format!(
+            "[{next}]: https://github.com/itwormz/unifork/releases/tag/v{next}"
+        )));
+        let prepared = f.snapshot();
+        prepare(&f.root, &next, "2026-12-13").unwrap();
+        assert_eq!(f.snapshot(), prepared);
+    }
+
+    #[test]
+    fn initial_release_dates_existing_notes() {
+        let f = Fixture::new();
+        let cur = f.current.clone();
+        f.write_changelog(&format!(
+            "# Changelog\n\n## [{cur}]\n\n- Initial release.\n"
+        ));
+        let before = f.snapshot();
+        prepare(&f.root, &cur, DATE).unwrap();
+        assert_eq!(f.snapshot()[..4], before[..4]);
+        assert!(f.read(CHANGELOG).contains(&format!("## [{cur}] - {DATE}")));
+        assert_eq!(notes(&f.root, &cur).unwrap(), "- Initial release.");
+    }
+
+    #[test]
+    fn rejects_bad_versions_before_writing() {
+        let f = Fixture::new();
+        let before = f.snapshot();
+        for version in ["0.0.0", "v1.2.3", "1.02.3", "1.2.3-rc.1", "1.2", "1.2.3\n"] {
+            assert!(prepare(&f.root, version, DATE).is_err(), "{version:?}");
+            assert_eq!(f.snapshot(), before, "{version:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_disagreement_in_each_manifest() {
+        let f = Fixture::new();
+        for file in METADATA {
+            let path = f.root.join(file);
+            let original = fs::read_to_string(&path).unwrap();
+            fs::write(
+                &path,
+                original.replace(&format!("\"{}\"", f.current), "\"999.999.999\""),
+            )
+            .unwrap();
+            let error = prepare(&f.root, "1000.0.0", DATE).unwrap_err();
+            assert!(error.contains("Versions disagree"), "{file}: {error}");
+            fs::write(&path, original).unwrap();
+        }
+    }
+
+    #[test]
+    fn rejects_disagreement_inside_npm_lock() {
+        let f = Fixture::new();
+        let mut lock: serde_json::Value = serde_json::from_str(&f.read(NPM_LOCK)).unwrap();
+        lock["packages"][""]["version"] = "999.999.999".into();
+        fs::write(f.root.join(NPM_LOCK), lock.to_string()).unwrap();
+        let error = notes(&f.root, &f.current).unwrap_err();
+        assert!(error.contains("Versions disagree"), "{error}");
+    }
+
+    #[test]
+    fn rejects_tag_mismatch_and_missing_notes() {
+        let f = Fixture::new();
+        assert!(
+            notes(&f.root, "1000.0.0")
+                .unwrap_err()
+                .contains("Expected tag")
+        );
+        f.write_changelog(&format!("## [Unreleased]\n\n## [{}]\n", f.current));
+        assert!(
+            notes(&f.root, &f.current)
+                .unwrap_err()
+                .contains("Missing changelog notes")
+        );
+        assert!(
+            prepare(&f.root, "1000.0.0", DATE)
+                .unwrap_err()
+                .contains("Add release notes")
+        );
+    }
+
+    #[test]
+    fn prepare_changes_only_version_lines() {
+        let f = Fixture::new();
+        let next = f.next();
+        let before: Vec<String> = METADATA.iter().map(|file| f.read(file)).collect();
+        prepare(&f.root, &next, DATE).unwrap();
+        for (file, old) in METADATA.iter().zip(&before) {
+            let new = f.read(file);
+            assert_eq!(old.lines().count(), new.lines().count(), "{file}");
+            let changed: Vec<_> = old
+                .lines()
+                .zip(new.lines())
+                .filter(|(a, b)| a != b)
+                .collect();
+            let expected = if *file == NPM_LOCK { 2 } else { 1 };
+            assert_eq!(changed.len(), expected, "{file}: {changed:?}");
+            assert!(
+                changed.iter().all(|(_, line)| line.contains(&next)),
+                "{file}"
+            );
+            assert_eq!(old.ends_with('\n'), new.ends_with('\n'), "{file}");
+        }
+    }
+
+    #[test]
+    fn crlf_changelog_is_read_like_lf() {
+        let f = Fixture::new();
+        let cur = f.current.clone();
+        f.write_changelog(&format!(
+            "# Changelog\r\n\r\n## [Unreleased]\r\n\r\n- A fix.\r\n\r\n## [{cur}]\r\n\r\n- Initial release.\r\n"
+        ));
+        assert_eq!(notes(&f.root, &cur).unwrap(), "- Initial release.");
+        let next = format!(
+            "{}.0.0",
+            cur.split('.').next().unwrap().parse::<u64>().unwrap() + 1
+        );
+        prepare(&f.root, &next, DATE).unwrap();
+        assert_eq!(notes(&f.root, &next).unwrap(), "- A fix.");
+    }
+
+    #[test]
+    fn duplicate_section_is_refused() {
+        let f = Fixture::new();
+        let cur = &f.current;
+        f.write_changelog(&format!("## [{cur}]\n\n- One.\n\n## [{cur}]\n\n- Two.\n"));
+        let error = notes(&f.root, cur).unwrap_err();
+        assert!(
+            error.contains(&format!("Duplicate changelog section for {cur}")),
+            "{error}"
+        );
+    }
+}

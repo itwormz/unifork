@@ -84,10 +84,88 @@ if [[ $# != 0 && $# != 1 && $# != 3 && $# != 4 ]]; then
     exit 2
 fi
 
+# begin check_network
+ipv4_to_int() {
+    local octet value=0 part
+    [[ $1 =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]] || return 1
+    for part in 1 2 3 4; do
+        octet=${BASH_REMATCH[part]}
+        ((octet <= 255)) || return 1
+        value=$((value << 8 | octet))
+    done
+    printf '%s\n' "$value"
+}
+
+valid_ipv6() {
+    local address=$1 head tail part group count=0 compressed=0
+    local -a parts
+    [[ $address == *:* ]] || return 1
+    if [[ $address == *.* ]]; then
+        ipv4_to_int "${address##*:}" > /dev/null || return 1
+        address=${address%:*}:0:0
+    fi
+    head=$address tail=
+    if [[ $address == *::* ]]; then
+        head=${address%%::*} tail=${address#*::} compressed=1
+        [[ $tail != *::* ]] || return 1
+    fi
+    for part in "$head" "$tail"; do
+        [[ -n $part ]] || continue
+        [[ $part != :* && $part != *: ]] || return 1
+        IFS=: read -ra parts <<< "$part"
+        for group in "${parts[@]}"; do
+            [[ $group =~ ^[0-9A-Fa-f]{1,4}$ ]] || return 1
+            count=$((count + 1))
+        done
+    done
+    if ((compressed)); then
+        ((count <= 7))
+    else
+        ((count == 8))
+    fi
+}
+
+check_network() {
+    local address=$1 gateway=$2 dns=$3 ip router prefix mask server
+    local -a servers
+    if [[ $address == dhcp ]]; then
+        if [[ -n $gateway ]]; then
+            echo "A static gateway requires a static IPv4 address." >&2
+            return 1
+        fi
+    else
+        prefix=${address#*/}
+        if [[ $address != */* || ! $prefix =~ ^(0|[1-9][0-9]?)$ ]] || ((prefix > 32)) ||
+           ! ip=$(ipv4_to_int "${address%%/*}") || ! router=$(ipv4_to_int "$gateway"); then
+            echo "Enter a static IPv4 address in CIDR notation and a gateway on the same subnet." >&2
+            return 1
+        fi
+        mask=$(((0xFFFFFFFF << (32 - prefix)) & 0xFFFFFFFF))
+        if (((ip & mask) != (router & mask) || ip == router)); then
+            echo "Enter a static IPv4 address in CIDR notation and a gateway on the same subnet." >&2
+            return 1
+        fi
+    fi
+    read -rd '' -a servers <<< "$dns" || true
+    for server in ${servers[@]+"${servers[@]}"}; do
+        if ipv4_to_int "$server" > /dev/null || valid_ipv6 "$server"; then
+            continue
+        fi
+        echo "Enter valid DNS server addresses separated by spaces." >&2
+        return 1
+    done
+}
+# end check_network
+
+latest_tag() {
+    local url
+    url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/itwormz/unifork/releases/latest) &&
+        printf '%s\n' "${url##*/}"
+}
+
 release=${1:-}
 if [[ -z $release ]]; then
-    release=$(curl -fsSL https://api.github.com/repos/itwormz/unifork/releases/latest |
-        python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')
+    release=$(latest_tag)
 fi
 if [[ ! $release =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
     echo "Select a published release tag in vMAJOR.MINOR.PATCH format." >&2
@@ -173,33 +251,7 @@ if [[ -n $vlan ]]; then
     fi
     network+=",tag=$vlan"
 fi
-if ! python3 - "$address" "$gateway" "$dns" <<'VALIDATE'
-import ipaddress
-import sys
-
-address, gateway, dns = sys.argv[1:]
-if address == "dhcp":
-    if gateway:
-        sys.exit("A static gateway requires a static IPv4 address.")
-else:
-    try:
-        if "/" not in address:
-            raise ValueError
-        interface = ipaddress.IPv4Interface(address)
-        router = ipaddress.IPv4Address(gateway)
-        if router not in interface.network or interface.ip == router:
-            raise ValueError
-    except ValueError:
-        sys.exit("Enter a static IPv4 address in CIDR notation and a gateway on the same subnet.")
-try:
-    for server in dns.split():
-        ipaddress.ip_address(server)
-except ValueError:
-    sys.exit("Enter valid DNS server addresses separated by spaces.")
-VALIDATE
-then
-    exit 2
-fi
+check_network "$address" "$gateway" "$dns" || exit 2
 if [[ -n $gateway ]]; then network+=",gw=$gateway"; fi
 options=(--hostname "$hostname" --cores "$cores" --memory "$memory" --swap "$swap"
     --rootfs "$storage:$disk" --net0 "$network" --onboot "$onboot")
@@ -251,7 +303,7 @@ pct exec "$ct" -- timeout 60 bash -c '
     done
 '
 pct exec "$ct" -- bash -ec 'apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update -qq
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl python3'
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl'
 pct exec "$ct" -- bash -s -- "$release" < "$installer"
 pct push "$ct" "$installer" /usr/local/bin/update --perms 0755
 configure_console "$ct"
