@@ -108,11 +108,14 @@ impl Drop for Gateway {
     }
 }
 
-struct Process(Child);
+struct Process {
+    child: Child,
+    _tls_files: tempfile::TempDir,
+}
 impl Drop for Process {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
@@ -125,22 +128,38 @@ fn command(dir: &Path) -> Command {
     command
 }
 
-async fn start(mut command: Command) -> (String, Process) {
+async fn start(mut command: Command) -> (String, Client, Process) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     drop(listener);
-    let mut process = Process(
-        command
+    let tls_files = tempfile::tempdir().unwrap();
+    let tls = generate_simple_self_signed(vec![address.ip().to_string()]).unwrap();
+    let cert_path = tls_files.path().join("unifork.pem");
+    let key_path = tls_files.path().join("unifork-key.pem");
+    std::fs::write(&cert_path, tls.cert.pem()).unwrap();
+    std::fs::write(&key_path, tls.signing_key.serialize_pem()).unwrap();
+    let client = Client::builder()
+        .no_proxy()
+        .tls_certs_only([reqwest::Certificate::from_der(tls.cert.der()).unwrap()])
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(8))
+        .build()
+        .unwrap();
+    let mut process = Process {
+        child: command
             .arg("serve")
             .env("UNIFORK_BIND", address.to_string())
+            .env("UNIFORK_TLS_CERT", cert_path)
+            .env("UNIFORK_TLS_KEY", key_path)
             .stderr(Stdio::inherit())
             .spawn()
             .unwrap(),
-    );
+        _tls_files: tls_files,
+    };
     tokio::time::timeout(Duration::from_secs(8), async {
         while tokio::net::TcpStream::connect(address).await.is_err() {
             assert!(
-                process.0.try_wait().unwrap().is_none(),
+                process.child.try_wait().unwrap().is_none(),
                 "UniFork exited before binding"
             );
             tokio::task::yield_now().await;
@@ -148,17 +167,7 @@ async fn start(mut command: Command) -> (String, Process) {
     })
     .await
     .expect("UniFork did not bind");
-    (format!("https://{address}"), process)
-}
-
-fn client() -> Client {
-    Client::builder()
-        .no_proxy()
-        .danger_accept_invalid_certs(true)
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(8))
-        .build()
-        .unwrap()
+    (format!("https://{address}"), client, process)
 }
 
 fn form(request: reqwest::RequestBuilder, fields: &[(&str, &str)]) -> reqwest::RequestBuilder {
@@ -219,8 +228,7 @@ async fn environment_installation_confirms_certificate_before_sending_token() {
             .env("UNIFORK_SETUP", "1");
         command
     };
-    let (url, process) = start(env()).await;
-    let client = client();
+    let (url, client, process) = start(env()).await;
     assert_eq!(
         client.get(&url).send().await.unwrap().status(),
         StatusCode::SEE_OTHER
@@ -299,7 +307,7 @@ async fn environment_installation_confirms_certificate_before_sending_token() {
     );
     drop(process);
 
-    let (url, _process) = start(env()).await;
+    let (url, client, _process) = start(env()).await;
     assert_eq!(
         client
             .get(format!("{url}/healthz"))
@@ -363,8 +371,7 @@ async fn first_run_checks_connection_and_persists_only_after_save() {
     let dir = tempfile::tempdir().unwrap();
     let mut command = command(dir.path());
     command.env("UNIFORK_SETUP", "1");
-    let (url, _process) = start(command).await;
-    let client = client();
+    let (url, client, _process) = start(command).await;
     let endpoint = format!("{url}/setup");
     let page = client
         .get(&endpoint)
