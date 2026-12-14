@@ -164,8 +164,9 @@ jobs:
 
   dockerhub-readme:
     name: Show the README on Docker Hub
-    # Its own token: Docker Hub takes a description only from a token that may
-    # also delete, and only this job, with no third-party code, gets it.
+    # Its own job, so that a description Docker Hub refuses does not hold the
+    # release. Docker Hub takes a description only from a token that may also
+    # delete: the release token has the Read, Write, Delete scope.
     needs: [dockerhub]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -179,7 +180,7 @@ jobs:
       - name: Publish the README as the description
         env:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_README_TOKEN }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           DESCRIPTION: ${{ github.event.repository.description }}
         run: |
           python3 -B scripts/dockerhub_readme.py publish \
