@@ -3,12 +3,15 @@ use std::{
     net::{IpAddr, Ipv4Addr},
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
 use axum::{
     Form, Json, Router,
-    extract::{DefaultBodyLimit, State},
+    body::{Body, to_bytes},
+    extract::{Request, State},
     http::{HeaderMap, StatusCode, header},
+    middleware::{self, Next},
     response::{Html, IntoResponse, Redirect, Response},
     routing::get,
 };
@@ -23,6 +26,26 @@ use crate::driver::{
 };
 
 const FILE: &str = "controller-setup.json";
+const BODY_LIMIT: usize = 16 * 1024;
+const BODY_DEADLINE: Duration = Duration::from_secs(10);
+
+pub(super) async fn bounded_request(request: Request, next: Next) -> Response {
+    let (parts, body) = request.into_parts();
+    match tokio::time::timeout(BODY_DEADLINE, to_bytes(body, BODY_LIMIT)).await {
+        Ok(Ok(bytes)) => {
+            next.run(Request::from_parts(parts, Body::from(bytes)))
+                .await
+        }
+        Ok(Err(error))
+            if std::error::Error::source(&error)
+                .is_some_and(|cause| cause.is::<http_body_util::LengthLimitError>()) =>
+        {
+            StatusCode::PAYLOAD_TOO_LARGE.into_response()
+        }
+        Ok(Err(_)) => StatusCode::BAD_REQUEST.into_response(),
+        Err(_) => StatusCode::REQUEST_TIMEOUT.into_response(),
+    }
+}
 
 #[derive(Deserialize, Serialize, Clone)]
 pub struct Settings {
@@ -104,7 +127,7 @@ pub async fn run(
             "/assets/brand/unifork/logo.svg",
             get(|| async { super::brand_asset("logo.svg") }),
         )
-        .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(middleware::from_fn(bounded_request))
         .with_state(state.clone());
     axum::serve(listener, router)
         .with_graceful_shutdown(async move { state.complete.notified().await })
@@ -321,6 +344,22 @@ async fn submit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tower::ServiceExt;
+
+    #[tokio::test(start_paused = true)]
+    async fn onboarding_does_not_wait_forever_for_an_incomplete_body() {
+        let router = Router::new()
+            .route("/", get(|| async { StatusCode::OK }))
+            .layer(middleware::from_fn(bounded_request));
+        let body = Body::from_stream(futures_util::stream::pending::<
+            Result<bytes::Bytes, std::io::Error>,
+        >());
+        let response = router
+            .oneshot(Request::builder().uri("/").body(body).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
+    }
 
     #[test]
     fn setup_normalizes_controller_addresses() {

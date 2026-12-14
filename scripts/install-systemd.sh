@@ -25,14 +25,24 @@ fi
 
 tag=${1:-}
 version_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-if [[ ${0##*/} == update ]]; then
+install -d -o root -g root -m 0755 /etc/unifork
+pending=/etc/unifork/.pending-release
+start_setup=0
+if [[ -f $pending ]]; then
+    read -r tag start_setup < "$pending"
+    echo "Resuming UniFork installation of $tag..."
+elif [[ ${0##*/} == update ]]; then
     tag=$(curl -fsSL https://api.github.com/repos/itwormz/unifork/releases/latest |
         python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')
     if [[ ! $tag =~ $version_pattern || ! -x /opt/unifork/unifork ]]; then
         echo "Could not identify the latest stable release or the installed UniFork binary." >&2
         exit 1
     fi
-    read -r _ installed _ < <(/opt/unifork/unifork --version)
+    if ! version=$(runuser -u unifork -- /opt/unifork/unifork --version); then
+        echo "Could not read the installed UniFork version as its service user." >&2
+        exit 1
+    fi
+    read -r _ installed _ <<< "$version"
     if [[ ! v$installed =~ $version_pattern ]]; then
         echo "Could not identify the installed UniFork version." >&2
         exit 1
@@ -55,7 +65,8 @@ esac
 asset="unifork-${tag#v}-linux-$arch.tar.gz"
 release="https://github.com/itwormz/unifork/releases/download/$tag"
 work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
+stage=
+trap 'rm -rf -- "$work"; if [[ -n $stage ]]; then rm -rf -- "$stage"; fi' EXIT
 
 cd "$work"
 curl --fail --silent --show-error --location --output SHA256SUMS "$release/SHA256SUMS"
@@ -63,28 +74,45 @@ curl --fail --silent --show-error --location --output "$asset" "$release/$asset"
 awk -v asset="$asset" '$2 == asset || $2 == "*" asset {print; found++} END {exit found != 1}' SHA256SUMS > asset.sha256
 sha256sum --check --strict asset.sha256
 tar -xzf "$asset" --no-same-owner unifork unifork.service unifork.env.example
+if [[ ! -e /etc/unifork/unifork.env ]] && grep -qx '#UNIFORK_SETUP=1' unifork.env.example; then
+    start_setup=1
+fi
 
 if ! id unifork >/dev/null 2>&1; then
     useradd --system --user-group --no-create-home --shell /usr/sbin/nologin unifork
 fi
-install -d -o root -g root -m 0755 /opt/unifork /etc/unifork
-install -m 0755 unifork /opt/unifork/unifork.new
-mv -fT /opt/unifork/unifork.new /opt/unifork/unifork
+if [[ ! -d /opt/unifork ]]; then
+    install -d -o root -g root -m 0755 /opt/unifork
+fi
+owner=0
+group=0
+if [[ -e /opt/unifork/unifork ]]; then
+    ownership=$(stat -Lc '%u %g' /opt/unifork/unifork)
+    read -r owner group <<< "$ownership"
+fi
+stage=$(mktemp -d /opt/.unifork-install.XXXXXXXX)
+install -o "$owner" -g "$group" -m 0755 unifork "$stage/unifork"
+(umask 077; printf '%s %s\n' "$tag" "$start_setup" > "$pending.new")
+mv -fT "$pending.new" "$pending"
+mv -fT "$stage/unifork" /opt/unifork/unifork
 install -m 0644 unifork.service /etc/systemd/system/unifork.service
 
 systemctl daemon-reload
+new_config=0
 if [[ ! -e /etc/unifork/unifork.env ]]; then
     install -m 0600 unifork.env.example /etc/unifork/unifork.env
-    if grep -qx '#UNIFORK_SETUP=1' /etc/unifork/unifork.env; then
-        sed -i 's/^#UNIFORK_SETUP=1$/UNIFORK_SETUP=1/' /etc/unifork/unifork.env
-        systemctl enable --now unifork
-        echo "Open https://CONTAINER_IP:4188/setup."
-    else
-        echo "Generate the admin password hash with /opt/unifork/unifork hash-password."
-        echo "Set the controller URL, API key and password hash in /etc/unifork/unifork.env."
-        echo "Then run: systemctl enable --now unifork"
-    fi
+    new_config=1
+fi
+if [[ $start_setup == 1 ]]; then
+    sed -i 's/^#UNIFORK_SETUP=1$/UNIFORK_SETUP=1/' /etc/unifork/unifork.env
+    systemctl enable --now unifork
+    echo "Open https://CONTAINER_IP:4188/setup."
+elif [[ $new_config == 1 ]]; then
+    echo "Generate the admin password hash with /opt/unifork/unifork hash-password."
+    echo "Set the controller URL, API key and password hash in /etc/unifork/unifork.env."
+    echo "Then run: systemctl enable --now unifork"
 else
     systemctl try-restart unifork
     echo "Existing configuration preserved. An active UniFork service has been restarted."
 fi
+rm -f -- "$pending"

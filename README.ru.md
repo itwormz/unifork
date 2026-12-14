@@ -74,6 +74,8 @@ UniFork показывает на одной карте, какие устрой
 4. Запустите UniFork с [файлом Docker Compose](#-docker) ниже: `docker compose up -d`.
 5. Откройте `https://<host>:4188` и войдите под `admin`. Если сертификат UniFi самоподписанный, сверьте показанный отпечаток и подтвердите его в UniFork.
 
+При `UNIFORK_TLS=off` сверьте отпечаток из журнала службы и задайте его через `UNIFORK_CONTROLLER_FINGERPRINT`.
+
 ## 📦 Установка
 
 ### 🐳 Docker

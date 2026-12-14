@@ -97,6 +97,10 @@ impl Listen {
         !(self.tls == Tls::Off && self.bind.ip().is_loopback())
     }
 
+    pub fn uses_tls(&self) -> bool {
+        self.tls != Tls::Off
+    }
+
     /// The health endpoint as seen from the same host.
     pub fn health_url(&self) -> String {
         let mut address = self.bind;

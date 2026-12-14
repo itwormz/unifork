@@ -117,7 +117,13 @@ async fn serve() -> Result<(), Error> {
             && controller_fingerprint(&dir, &config)?.is_none()
             && let Ok(Some(fingerprint)) = UniFi::probe(config.url(), None).await
         {
-            web::controller_access::run(&dir, config, fingerprint, tcp.clone()).await?;
+            if listen.uses_tls() {
+                web::controller_access::run(&dir, config, fingerprint, tcp.clone()).await?;
+            } else {
+                eprintln!(
+                    "Controller certificate is not trusted. Verify its fingerprint, set UNIFORK_CONTROLLER_FINGERPRINT={fingerprint}, and restart UniFork."
+                );
+            }
         }
         None
     };

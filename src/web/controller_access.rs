@@ -5,8 +5,9 @@ use std::{
 
 use axum::{
     Form, Router,
-    extract::{DefaultBodyLimit, State},
+    extract::State,
     http::{HeaderMap, StatusCode, header},
+    middleware,
     response::{Html, IntoResponse, Redirect, Response},
     routing::get,
 };
@@ -82,7 +83,7 @@ pub async fn run(
             "/assets/brand/unifork/logo.svg",
             get(|| async { super::brand_asset("logo.svg") }),
         )
-        .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(middleware::from_fn(setup::bounded_request))
         .with_state(state.clone());
     axum::serve(TlsListener::new(tcp, tls)?, server)
         .with_graceful_shutdown(async move { state.complete.notified().await })

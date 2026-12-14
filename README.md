@@ -74,6 +74,8 @@ UniFork shows on one map which devices go to which destinations and through whic
 4. Start UniFork with the [Docker Compose file](#-docker) below: `docker compose up -d`.
 5. Open `https://<host>:4188` and sign in as `admin`. If UniFi presents a self-signed certificate, verify the displayed fingerprint and confirm it in UniFork.
 
+With `UNIFORK_TLS=off`, verify the fingerprint printed in the service logs and set `UNIFORK_CONTROLLER_FINGERPRINT` in the environment.
+
 ## 📦 Installation
 
 ### 🐳 Docker
