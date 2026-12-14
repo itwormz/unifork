@@ -82,3 +82,4 @@ jobs:
       - run: shellcheck scripts/package-release.sh
       - run: python3 scripts/test_packaging.py
       - run: python3 -B scripts/test_release_version.py
+      - run: python3 -B scripts/test_dockerhub_readme.py

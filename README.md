@@ -66,10 +66,10 @@ UniFork shows on one map which devices go to which destinations and through whic
    ```sh
    UNIFORK_CONTROLLER_URL=https://192.0.2.1
    UNIFORK_CONTROLLER_API_KEY=your-api-key
-   UNIFORK_ADMIN_PASSWORD_HASH=$argon2id$v=19$m=19456,t=2,p=1$…
+   UNIFORK_ADMIN_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$…'
    ```
 
-   Don't name the file `.env`: Docker Compose reads `.env` itself to fill in `$` variables in the Compose file, and warns that `argon2id`, `v` and `m` are not set.
+   Keep the hash in single quotes: Docker Compose reads each `$` outside them as a variable, warns that `argon2id`, `v` and `m` are not set, and drops those parts. The same applies when Komodo, Portainer or a similar tool passes the values to Compose through `.env`: quote the hash and use `env_file: .env`.
 
 4. Start UniFork with the [Docker Compose file](#-docker) below: `docker compose up -d`.
 5. Run `docker compose logs unifork`. The gateway's certificate is self-signed, so the log names its fingerprint: `set UNIFORK_CONTROLLER_FINGERPRINT=…`. Add that line to `unifork.env` and run `docker compose up -d` again.
@@ -83,9 +83,7 @@ UniFork shows on one map which devices go to which destinations and through whic
 services:
   unifork:
     image: ghcr.io/itwormz/unifork:latest
-    env_file:
-      - path: unifork.env
-        format: raw
+    env_file: unifork.env
     network_mode: host
     volumes:
       - unifork-data:/var/lib/unifork
