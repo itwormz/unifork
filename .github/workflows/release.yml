@@ -150,10 +150,17 @@ jobs:
           subject-digest: ${{ env.DIGEST }}
           push-to-registry: true
           create-storage-record: false
+      # Docker Hub lists a pushed attestation among the image's referrers some
+      # seconds later: in 0.0.4 a check 5 s after the push found none.
       - name: Check the attestation from Docker Hub
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh attestation verify "oci://$HUB@$DIGEST" --repo "$GITHUB_REPOSITORY" --bundle-from-oci
+        run: |
+          for wait in 5 10 20 40 0; do
+            gh attestation verify "oci://$HUB@$DIGEST" --repo "$GITHUB_REPOSITORY" --bundle-from-oci && exit 0
+            sleep "$wait"
+          done
+          exit 1
 
   publish:
     name: Publish GitHub Release
