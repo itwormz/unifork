@@ -197,6 +197,22 @@ async fn login(client: &Client, url: &str) -> String {
         .into()
 }
 
+async fn wait_for_application(client: &Client, url: &str) {
+    let health = format!("{url}/healthz");
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            if let Ok(response) = client.get(&health).send().await
+                && response.text().await.is_ok_and(|body| body == "ok")
+            {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("UniFork did not finish onboarding");
+}
+
 #[tokio::test]
 async fn environment_installation_confirms_certificate_before_sending_token() {
     let mut gateway = Gateway::start().await;
@@ -294,17 +310,7 @@ async fn environment_installation_confirms_certificate_before_sending_token() {
     assert!(gateway.requests.try_recv().is_ok());
     let settings = std::fs::read_to_string(dir.path().join("controller-trust.json")).unwrap();
     assert!(!settings.contains(CONTROLLER_KEY));
-    assert_eq!(
-        client
-            .get(format!("{url}/healthz"))
-            .send()
-            .await
-            .unwrap()
-            .text()
-            .await
-            .unwrap(),
-        "ok"
-    );
+    wait_for_application(&client, &url).await;
     drop(process);
 
     let (url, client, _process) = start(env()).await;
@@ -470,5 +476,6 @@ async fn first_run_checks_connection_and_persists_only_after_save() {
         StatusCode::OK
     );
     assert!(!std::fs::read_to_string(file).unwrap().contains(PASSWORD));
+    wait_for_application(&client, &url).await;
     let _cookie = login(&client, &url).await;
 }
