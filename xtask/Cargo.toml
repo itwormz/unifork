@@ -12,6 +12,7 @@ regex = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 time = "0.3"
 toml_edit = "0.22"
+ureq = { version = "3", features = ["json"] }
 
 [dev-dependencies]
 tempfile = "3"
