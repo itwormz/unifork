@@ -97,6 +97,10 @@ impl Listen {
         !(self.tls == Tls::Off && self.bind.ip().is_loopback())
     }
 
+    pub fn uses_tls(&self) -> bool {
+        self.tls != Tls::Off
+    }
+
     /// The health endpoint as seen from the same host.
     pub fn health_url(&self) -> String {
         let mut address = self.bind;
@@ -212,13 +216,18 @@ pub struct TlsListener {
 }
 
 impl TlsListener {
-    pub fn new(tcp: TcpListener, config: Arc<ServerConfig>) -> io::Result<TlsListener> {
+    pub fn new(tcp: Arc<TcpListener>, config: Arc<ServerConfig>) -> io::Result<TlsListener> {
         let local = tcp.local_addr()?;
         let (sender, ready) = mpsc::channel(64);
         let acceptor = TlsAcceptor::from(config);
         tokio::spawn(async move {
-            while !sender.is_closed() {
-                let (stream, peer) = match tcp.accept().await {
+            loop {
+                let accepted = tokio::select! {
+                    biased;
+                    _ = sender.closed() => break,
+                    result = tcp.accept() => result,
+                };
+                let (stream, peer) = match accepted {
                     Ok(connection) => connection,
                     // Out of descriptors and the like: back off as axum does.
                     Err(_) => {
@@ -345,7 +354,7 @@ mod tests {
         let listen = listen(Some("127.0.0.1:0"), None, None, None).unwrap();
         let config = listen.server_config(dir.path()).unwrap().unwrap();
         let tcp = TcpListener::bind(listen.bind()).await.unwrap();
-        let listener = TlsListener::new(tcp, config).unwrap();
+        let listener = TlsListener::new(Arc::new(tcp), config).unwrap();
         let address = axum::serve::Listener::local_addr(&listener).unwrap();
         let app = axum::Router::new().route("/healthz", axum::routing::get(|| async { "ok" }));
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });

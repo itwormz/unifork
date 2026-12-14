@@ -7,7 +7,11 @@ pub use rules::{check_editable, patch_rule};
 pub use state::state_from_responses;
 pub use tls_trust::Fingerprint;
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
 
 use reqwest::{
     Client, Url,
@@ -25,6 +29,7 @@ use crate::model::{ExitId, RuleId};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
+#[derive(Clone)]
 pub struct Config {
     url: Url,
     site: String,
@@ -32,6 +37,10 @@ pub struct Config {
 }
 
 impl Config {
+    pub fn url(&self) -> &Url {
+        &self.url
+    }
+
     pub fn new(url: &str, site: &str, token: &str) -> Result<Self, Error> {
         let url = Url::parse(url).map_err(|_| "invalid UNIFORK_CONTROLLER_URL")?;
         if url.scheme() != "https"
@@ -133,6 +142,27 @@ pub struct UniFi {
 }
 
 impl UniFi {
+    /// Checks HTTPS at the controller without sending an API key. An
+    /// untrusted certificate ends the handshake and returns its fingerprint.
+    pub async fn probe(url: &Url, ca: Option<&[u8]>) -> Result<Option<Fingerprint>, Error> {
+        let observed = Arc::new(OnceLock::new());
+        let response = Client::builder()
+            .no_proxy()
+            .redirect(Policy::none())
+            .https_only(true)
+            .timeout(Duration::from_secs(5))
+            .use_preconfigured_tls(tls_trust::probe_config(ca, observed.clone())?)
+            .build()?
+            .get(url.join("/proxy/network/integration/v1/info")?)
+            .send()
+            .await;
+        if let Some(fingerprint) = observed.get() {
+            return Ok(Some(*fingerprint));
+        }
+        response?;
+        Ok(None)
+    }
+
     pub fn connect(config: Config, ca: Option<&[u8]>) -> Result<Self, Error> {
         Self::connect_with_trust(config, ca, None)
     }

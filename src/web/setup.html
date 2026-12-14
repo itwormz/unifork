@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UniFork · First-run setup</title>
+<link rel="stylesheet" href="/setup/tokens.css">
+<script>
+  try {
+    const theme = JSON.parse(localStorage.getItem("unifork.theme"));
+    if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+  } catch {}
+</script>
+<style>
+  main { width: min(100% - 32px, 440px); margin: clamp(24px, 9vh, 88px) auto }
+  .logo { display: block; width: 148px; height: auto; margin: 0 0 16px -6px }
+  form { background: var(--card); border: 1px solid var(--line); border-radius: var(--board-radius); padding: 20px }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 16px }
+  fieldset { display: grid; gap: 14px; border: 0; padding: 0; margin: 0; min-width: 0 }
+  label { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 12px }
+  input:not([type=checkbox]) { width: 100%; height: 32px; padding: 0 10px; border: 1px solid transparent; border-radius: 4px; background: var(--field); color: var(--text); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; outline: none }
+  input::placeholder { color: var(--cb-off) }
+  input:not([type=checkbox]):focus { background: var(--field-focus); border-color: var(--focus) }
+  input[type=checkbox] { margin: 0; accent-color: var(--focus) }
+  button { height: 32px; padding: 0 16px; border: 0; border-radius: 4px; background: var(--seg); color: var(--text); font: inherit; font-weight: 500; cursor: pointer }
+  button[type=submit] { background: var(--accent); color: var(--on-accent) }
+  button:disabled, fieldset:disabled button { opacity: .5; cursor: default }
+  :is(button, summary, input[type=checkbox], a):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line) }
+  .hint { margin: 0; color: var(--muted); font-size: 12px }
+  details { color: var(--muted) }
+  summary { cursor: pointer; width: fit-content }
+  details label { margin-top: 8px }
+  .trust { display: flex; gap: 8px; align-items: flex-start }
+  [hidden] { display: none !important }
+  #status { margin-bottom: 0; overflow-wrap: anywhere }
+  #status.error { color: var(--danger) }
+  #status.success { color: var(--ok) }
+  a { color: var(--accent) }
+</style>
+<main>
+  <img class="logo" src="/assets/brand/unifork/logo.svg" width="268" height="88" alt="UniFork">
+  <form method="post" action="/setup">
+    <h1>First-run setup</h1>
+    <fieldset>
+      <label>UniFi address
+        <input name="url" type="text" placeholder="192.0.2.1" autocomplete="off" spellcheck="false" aria-describedby="gateway" required>
+        <span class="hint" id="gateway" hidden></span>
+      </label>
+      <label>UniFi API key<input name="api_key" type="password" autocomplete="off" required></label>
+      <details>
+        <summary>Controller certificate</summary>
+        <label>SHA-256 fingerprint<input name="fingerprint" autocomplete="off" spellcheck="false"></label>
+        <label class="trust" id="trust" hidden><input type="checkbox" id="confirm">
+          <span>I trust this controller certificate</span>
+        </label>
+      </details>
+      <label>Password for admin<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="4096" placeholder="At least 12 characters"></label>
+      <div class="actions">
+        <button type="button" id="check">Check connection</button>
+        <button type="submit">Save and start</button>
+      </div>
+    </fieldset>
+    <p id="status" role="status" hidden></p>
+    <a id="login" href="/login" hidden>Open sign-in page</a>
+  </form>
+</main>
+<script>
+  const form = document.querySelector("form");
+  const fields = form.querySelector("fieldset");
+  const { url, fingerprint, password } = form.elements;
+  const status = document.querySelector("#status");
+  const gateway = document.querySelector("#gateway");
+  const trust = document.querySelector("#trust");
+  const confirm = document.querySelector("#confirm");
+  const certificate = document.querySelector("details");
+  let editing = false;
+
+  function showStatus(message, kind = "") {
+    status.hidden = !message;
+    status.className = kind;
+    status.textContent = message;
+  }
+
+  function showFingerprint(value) {
+    fingerprint.value = value;
+    trust.hidden = false;
+    confirm.checked = false;
+    certificate.open = true;
+  }
+
+  form.addEventListener("input", (event) => {
+    editing = true;
+    showStatus("");
+    if (event.target === url) {
+      gateway.hidden = true;
+      fingerprint.value = "";
+      trust.hidden = true;
+      confirm.checked = false;
+    }
+  });
+
+  async function suggestGateway() {
+    try {
+      const response = await fetch("/setup/gateway");
+      const suggestion = response.ok ? await response.json() : null;
+      if (!suggestion || editing || fields.disabled) return;
+      url.value = suggestion.address;
+      gateway.hidden = false;
+      gateway.textContent = suggestion.reachable
+        ? "Default gateway · HTTPS reachable. Check the API key to confirm UniFi."
+        : "Default gateway · HTTPS check failed. Change the address if UniFi is elsewhere.";
+      if (suggestion.fingerprint) showFingerprint(suggestion.fingerprint);
+    } catch {}
+  }
+
+  async function submit(action) {
+    editing = true;
+    const saving = action === "save";
+    password.required = saving;
+    password.disabled = !saving;
+    const valid = form.reportValidity();
+    password.disabled = false;
+    if (!valid) return;
+    if (!trust.hidden && fingerprint.value.trim() && !confirm.checked) {
+      showStatus("Confirm the detected certificate to continue.", "error");
+      confirm.focus();
+      return;
+    }
+    const body = new URLSearchParams(new FormData(form));
+    body.set("action", action);
+    if (action === "check") body.set("password", "");
+    gateway.hidden = true;
+    showStatus("Checking UniFi connection…");
+    fields.disabled = true;
+    let completed = false;
+    try {
+      const response = await fetch(form.action, {method: "POST", body});
+      const detected = response.headers.get("x-unifork-fingerprint");
+      if (detected) showFingerprint(detected);
+      showStatus(await response.text(), response.ok ? "success" : detected ? "" : "error");
+      if (response.ok && action === "save") {
+        completed = true;
+        form.reset();
+        document.querySelector("#login").hidden = false;
+      }
+    } catch {
+      showStatus("The setup server did not respond. Try again.", "error");
+    } finally {
+      if (!completed) fields.disabled = false;
+    }
+  }
+
+  document.querySelector("#check").addEventListener("click", () => submit("check"));
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    submit("save");
+  });
+  suggestGateway();
+</script>
+</html>

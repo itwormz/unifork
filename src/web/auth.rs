@@ -68,7 +68,7 @@ impl Auth {
         )
     }
 
-    fn configure(
+    pub(super) fn configure(
         user: Option<String>,
         password_hash: Option<String>,
         data_dir: &Path,
@@ -142,7 +142,7 @@ fn prompt(stdin: &std::io::Stdin, label: &str) -> Result<String, Error> {
     Ok(line.trim_end_matches(['\r', '\n']).to_owned())
 }
 
-fn hash(password: &str) -> Result<String, Error> {
+pub(super) fn hash(password: &str) -> Result<String, Error> {
     if password.len() < 12 {
         return Err("the admin password must be at least 12 bytes".into());
     }
@@ -214,15 +214,23 @@ pub(super) async fn login<D: RouterDriver, F: Fetcher>(
     headers: HeaderMap,
     Form(credentials): Form<Credentials>,
 ) -> Response {
-    if !same_site(&headers) {
+    authenticate(&app.auth, &headers, credentials).await
+}
+
+pub(super) async fn authenticate(
+    auth: &Auth,
+    headers: &HeaderMap,
+    credentials: Credentials,
+) -> Response {
+    if !same_site(headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let candidate = app.clone();
+    let user = auth.user.clone();
+    let password_hash = auth.password_hash.clone();
     let valid = tokio::task::spawn_blocking(move || {
-        let auth = &candidate.auth;
-        credentials.user == auth.user
+        credentials.user == user
             && credentials.password.len() <= 4096
-            && PasswordHash::new(&auth.password_hash).is_ok_and(|hash| {
+            && PasswordHash::new(&password_hash).is_ok_and(|hash| {
                 Argon2::default()
                     .verify_password(credentials.password.as_bytes(), &hash)
                     .is_ok()
@@ -234,7 +242,7 @@ pub(super) async fn login<D: RouterDriver, F: Fetcher>(
         return login_page(true);
     }
     (
-        [(header::SET_COOKIE, app.auth.sessions.issue())],
+        [(header::SET_COOKIE, auth.sessions.issue())],
         Redirect::to("/"),
     )
         .into_response()

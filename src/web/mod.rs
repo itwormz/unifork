@@ -4,10 +4,12 @@ mod about;
 mod api;
 mod auth;
 mod backups;
+pub mod controller_access;
 mod listen;
 mod plan_view;
 mod session;
 mod settings_transfer;
+pub mod setup;
 mod ui;
 mod updates;
 
@@ -321,12 +323,17 @@ fn clock() -> Timestamp {
 pub async fn serve<D: RouterDriver, F: Fetcher>(
     core: Service<D, F>,
     data_dir: &std::path::Path,
+    setup: Option<&setup::Settings>,
+    tcp: Arc<tokio::net::TcpListener>,
 ) -> Result<(), Error> {
     let listen = Listen::from_env()?;
     let tls = listen.server_config(data_dir)?;
     let persistent = core.persistent();
     let method = about::InstallMethod::current();
-    let auth = Auth::from_env(data_dir, listen.secure_cookies())?;
+    let auth = match setup {
+        Some(settings) => settings.auth(data_dir, &listen)?,
+        None => Auth::from_env(data_dir, listen.secure_cookies())?,
+    };
     let mut app = App::with_install_method(core, auth, method);
     app.updates = updates::Updates::github(
         app.core().store().clone(),
@@ -334,7 +341,6 @@ pub async fn serve<D: RouterDriver, F: Fetcher>(
         Arc::clone(&app.database_requests),
     )?;
     let app = Arc::new(app);
-    let tcp = tokio::net::TcpListener::bind(listen.bind()).await?;
 
     if let Err(error) = app.import(clock()).await {
         eprintln!("router unavailable at start, import postponed: {error}");
@@ -346,7 +352,13 @@ pub async fn serve<D: RouterDriver, F: Fetcher>(
     tokio::spawn(async move { updater.updates.schedule().await });
     match tls {
         Some(config) => run(listen::TlsListener::new(tcp, config)?, app).await?,
-        None => run(tcp, app).await?,
+        None => {
+            run(
+                Arc::try_unwrap(tcp).map_err(|_| "HTTP listener is shared")?,
+                app,
+            )
+            .await?
+        }
     }
     Err("update installed; restarting under systemd".into())
 }

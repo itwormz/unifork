@@ -66,14 +66,15 @@ UniFork показывает на одной карте, какие устрой
    ```sh
    UNIFORK_CONTROLLER_URL=https://192.0.2.1
    UNIFORK_CONTROLLER_API_KEY=ваш-ключ-api
-   UNIFORK_ADMIN_PASSWORD_HASH=$argon2id$v=19$m=19456,t=2,p=1$…
+   UNIFORK_ADMIN_PASSWORD_HASH='$argon2id$v=19$m=19456,t=2,p=1$…'
    ```
 
-   Не называйте файл `.env`: Docker Compose сам читает `.env`, чтобы подставить переменные `$` в файл Compose, и предупреждает, что `argon2id`, `v` и `m` не заданы.
+   Хеш оставьте в одинарных кавычках: Docker Compose читает каждый `$` вне них как переменную, предупреждает, что `argon2id`, `v` и `m` не заданы, и выбрасывает эти части. То же, если значения передаёт в Compose через `.env` Komodo, Portainer или похожий инструмент: хеш в кавычках и `env_file: .env`.
 
 4. Запустите UniFork с [файлом Docker Compose](#-docker) ниже: `docker compose up -d`.
-5. Выполните `docker compose logs unifork`. Сертификат шлюза самоподписанный, поэтому в журнале будет его отпечаток: `set UNIFORK_CONTROLLER_FINGERPRINT=…`. Добавьте эту строку в `unifork.env` и снова выполните `docker compose up -d`.
-6. Откройте `https://<хост>:4188`, примите самоподписанный сертификат и войдите как `admin` со своим паролем.
+5. Откройте `https://<host>:4188` и войдите под `admin`. Если сертификат UniFi самоподписанный, сверьте показанный отпечаток и подтвердите его в UniFork.
+
+При `UNIFORK_TLS=off` сверьте отпечаток из журнала службы и задайте его через `UNIFORK_CONTROLLER_FINGERPRINT`.
 
 ## 📦 Установка
 
@@ -83,9 +84,7 @@ UniFork показывает на одной карте, какие устрой
 services:
   unifork:
     image: ghcr.io/itwormz/unifork:latest
-    env_file:
-      - path: unifork.env
-        format: raw
+    env_file: unifork.env
     network_mode: host
     volumes:
       - unifork-data:/var/lib/unifork
@@ -104,7 +103,17 @@ volumes:
 
 ### 🖥️ Proxmox VE
 
-Скоро: LXC-контейнер одной командой через [Proxmox VE Helper-Scripts](https://community-scripts.github.io/ProxmoxVE/).
+В консоли узла Proxmox от root:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/itwormz/unifork/main/scripts/install-proxmox.sh)
+```
+
+**Default** использует DHCP. В **Advanced** доступны мост, VLAN, статический IPv4, шлюз, DNS, хранилище, CPU, RAM, диск и автозапуск.
+
+После установки откройте `https://<IP-контейнера>:4188/setup`.
+
+Для обновления выполните `update` внутри контейнера.
 
 ### 🐧 Linux с systemd
 
