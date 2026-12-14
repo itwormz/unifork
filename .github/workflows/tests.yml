@@ -84,6 +84,9 @@ jobs:
         run: |
           cargo +stable install --locked deslop-please --version 0.2.0
           deslop-please
+      - name: Lint shell scripts
+        if: matrix.runner == 'ubuntu-24.04'
+        run: shellcheck scripts/*.sh
       - name: Install Rust components
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -46,6 +46,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust
+        if: inputs.version != ''
         run: rustup toolchain install stable --profile minimal
       - id: metadata
         name: Resolve image version and commit metadata

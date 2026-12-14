@@ -86,10 +86,10 @@ fi
 
 # begin check_network
 ipv4_to_int() {
-    local octet=3 value=0 part
-    [[ $1 =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+    local octet value=0 part
+    [[ $1 =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]] || return 1
     for part in 1 2 3 4; do
-        octet=$((10#${BASH_REMATCH[part]}))
+        octet=${BASH_REMATCH[part]}
         ((octet <= 255)) || return 1
         value=$((value << 8 | octet))
     done
@@ -106,12 +106,12 @@ check_network() {
         fi
     else
         prefix=${address#*/}
-        if [[ $address != */* || ! $prefix =~ ^[0-9]{1,2}$ ]] || ((10#$prefix > 32)) ||
+        if [[ $address != */* || ! $prefix =~ ^(0|[1-9][0-9]?)$ ]] || ((prefix > 32)) ||
            ! ip=$(ipv4_to_int "${address%%/*}") || ! router=$(ipv4_to_int "$gateway"); then
             echo "Enter a static IPv4 address in CIDR notation and a gateway on the same subnet." >&2
             return 1
         fi
-        mask=$(((0xFFFFFFFF << (32 - 10#$prefix)) & 0xFFFFFFFF))
+        mask=$(((0xFFFFFFFF << (32 - prefix)) & 0xFFFFFFFF))
         if (((ip & mask) != (router & mask) || ip == router)); then
             echo "Enter a static IPv4 address in CIDR notation and a gateway on the same subnet." >&2
             return 1

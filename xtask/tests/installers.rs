@@ -21,7 +21,13 @@ fn check_network(address: &str, gateway: &str, dns: &str) -> (bool, String) {
     assert!(begin < end, "markers are out of order");
     let function = &script[begin..end];
     let output = Command::new("bash")
-        .args(["-c", &format!("{function}\ncheck_network \"$@\""), "_"])
+        .args([
+            "-euo",
+            "pipefail",
+            "-c",
+            &format!("{function}\ncheck_network \"$@\""),
+            "_",
+        ])
         .args([address, gateway, dns])
         .output()
         .expect("run bash");
@@ -35,8 +41,9 @@ fn check_network(address: &str, gateway: &str, dns: &str) -> (bool, String) {
 fn accepts_valid_network_settings() {
     for (address, gateway, dns) in [
         ("dhcp", "", ""),
-        ("192.168.1.10/24", "192.168.1.1", ""),
-        ("10.0.0.2/8", "10.255.0.1", "1.1.1.1 2606:4700:4700::1111"),
+        ("192.0.2.10/24", "192.0.2.1", ""),
+        ("198.51.100.2/16", "198.51.0.1", "203.0.113.53 2001:db8::53"),
+        ("203.0.113.0/31", "203.0.113.1", ""),
     ] {
         let (ok, stderr) = check_network(address, gateway, dns);
         assert!(ok, "{address} {gateway} {dns:?} rejected: {stderr}");
@@ -47,14 +54,21 @@ fn accepts_valid_network_settings() {
 #[test]
 fn rejects_invalid_network_settings() {
     for (address, gateway, dns, message) in [
-        ("dhcp", "192.168.1.1", "", GATEWAY_NEEDS_STATIC),
-        ("192.168.1.10", "192.168.1.1", "", BAD_ADDRESS),
-        ("192.168.1.10/24", "192.168.2.1", "", BAD_ADDRESS),
-        ("192.168.1.1/24", "192.168.1.1", "", BAD_ADDRESS),
-        ("192.168.1.300/24", "192.168.1.1", "", BAD_ADDRESS),
-        ("192.168.1.10/33", "192.168.1.1", "", BAD_ADDRESS),
-        ("192.168.1.10/24", "192.168.1.1", "1.1.1", BAD_DNS),
-        ("192.168.1.10/24", "192.168.1.1", "dns.google", BAD_DNS),
+        ("dhcp", "192.0.2.1", "", GATEWAY_NEEDS_STATIC),
+        ("192.0.2.10", "192.0.2.1", "", BAD_ADDRESS),
+        ("192.0.2.10/24", "198.51.100.1", "", BAD_ADDRESS),
+        ("192.0.2.1/24", "192.0.2.1", "", BAD_ADDRESS),
+        ("192.0.2.300/24", "192.0.2.1", "", BAD_ADDRESS),
+        ("192.0.2.10/33", "192.0.2.1", "", BAD_ADDRESS),
+        ("192.0.2.10/32", "192.0.2.1", "", BAD_ADDRESS),
+        ("192.0.2.10/24", "", "", BAD_ADDRESS),
+        ("192.0.002.10/24", "192.0.2.1", "", BAD_ADDRESS),
+        ("192.0.2.10/24", "192.0.02.1", "", BAD_ADDRESS),
+        ("192.0.2.10/024", "192.0.2.1", "", BAD_ADDRESS),
+        ("192.0.2.10/08", "192.0.2.1", "", BAD_ADDRESS),
+        ("192.0.2.10/24", "192.0.2.1", "198.51.100", BAD_DNS),
+        ("192.0.2.10/24", "192.0.2.1", "198.051.100.1", BAD_DNS),
+        ("192.0.2.10/24", "192.0.2.1", "dns.example.com", BAD_DNS),
     ] {
         let (ok, stderr) = check_network(address, gateway, dns);
         assert!(!ok, "{address} {gateway} {dns:?} was accepted");

@@ -183,6 +183,8 @@ jobs:
           persist-credentials: false
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal
+      - name: Build the release helper
+        run: cargo +stable build --locked --quiet --manifest-path xtask/Cargo.toml
       - name: Publish the README as the description
         env:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
@@ -210,12 +212,15 @@ jobs:
           merge-multiple: true
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal
+      - name: Render the release notes
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: cargo +stable xtask release notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
       - name: Verify assets and publish
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
-          cargo +stable xtask release notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
           cd dist
           archives=("unifork-$VERSION-linux-x86_64.tar.gz" "unifork-$VERSION-linux-aarch64.tar.gz")
           bundles=()
