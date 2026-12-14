@@ -72,8 +72,7 @@ UniFork shows on one map which devices go to which destinations and through whic
    Keep the hash in single quotes: Docker Compose reads each `$` outside them as a variable, warns that `argon2id`, `v` and `m` are not set, and drops those parts. The same applies when Komodo, Portainer or a similar tool passes the values to Compose through `.env`: quote the hash and use `env_file: .env`.
 
 4. Start UniFork with the [Docker Compose file](#-docker) below: `docker compose up -d`.
-5. Run `docker compose logs unifork`. The gateway's certificate is self-signed, so the log names its fingerprint: `set UNIFORK_CONTROLLER_FINGERPRINT=…`. Add that line to `unifork.env` and run `docker compose up -d` again.
-6. Open `https://<host>:4188`, accept the self-signed certificate, and sign in as `admin` with your password.
+5. Open `https://<host>:4188` and sign in as `admin`. If UniFi presents a self-signed certificate, verify the displayed fingerprint and confirm it in UniFork.
 
 ## 📦 Installation
 
@@ -102,7 +101,17 @@ Releases are also on Docker Hub as `itwormz/unifork`, the same signed image as o
 
 ### 🖥️ Proxmox VE
 
-An LXC container in one command through [Proxmox VE Helper-Scripts](https://community-scripts.github.io/ProxmoxVE/) is coming soon.
+Run as root in the Proxmox node shell:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/itwormz/unifork/main/scripts/install-proxmox.sh)
+```
+
+**Default** uses DHCP. **Advanced** lets you set the bridge, VLAN, static IPv4, gateway, DNS, storage, CPU, RAM, disk size, and start at boot.
+
+After installation, open `https://<container-IP>:4188/setup`.
+
+To upgrade, run `update` inside the container.
 
 ### 🐧 Linux with systemd
 

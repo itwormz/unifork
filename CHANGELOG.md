@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- One-command Proxmox VE installation with optional VLAN, static IPv4, DNS, and resource settings. The container console shows the UniFork address and provides an `update` command.
+- First-run setup in the browser for native installations, with a default gateway suggestion, certificate fingerprint detection, and a UniFi API key check before saving.
+- Administrators using environment-based configuration can confirm the UniFi controller certificate after signing in. UniFork saves the fingerprint for the configured controller and sends the API key only after authenticating the certificate.
+
 ## [0.0.4] - 2026-12-14
 
 ### Added
