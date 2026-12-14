@@ -96,6 +96,35 @@ ipv4_to_int() {
     printf '%s\n' "$value"
 }
 
+valid_ipv6() {
+    local address=$1 head tail part group count=0 compressed=0
+    local -a parts
+    [[ $address == *:* ]] || return 1
+    if [[ $address == *.* ]]; then
+        ipv4_to_int "${address##*:}" > /dev/null || return 1
+        address=${address%:*}:0:0
+    fi
+    head=$address tail=
+    if [[ $address == *::* ]]; then
+        head=${address%%::*} tail=${address#*::} compressed=1
+        [[ $tail != *::* ]] || return 1
+    fi
+    for part in "$head" "$tail"; do
+        [[ -n $part ]] || continue
+        [[ $part != :* && $part != *: ]] || return 1
+        IFS=: read -ra parts <<< "$part"
+        for group in "${parts[@]}"; do
+            [[ $group =~ ^[0-9A-Fa-f]{1,4}$ ]] || return 1
+            count=$((count + 1))
+        done
+    done
+    if ((compressed)); then
+        ((count <= 7))
+    else
+        ((count == 8))
+    fi
+}
+
 check_network() {
     local address=$1 gateway=$2 dns=$3 ip router prefix mask server
     local -a servers
@@ -117,9 +146,9 @@ check_network() {
             return 1
         fi
     fi
-    read -ra servers <<< "$dns"
+    read -rd '' -a servers <<< "$dns" || true
     for server in ${servers[@]+"${servers[@]}"}; do
-        if ipv4_to_int "$server" > /dev/null || [[ $server == *:* && $server =~ ^[0-9A-Fa-f:.]+$ ]]; then
+        if ipv4_to_int "$server" > /dev/null || valid_ipv6 "$server"; then
             continue
         fi
         echo "Enter valid DNS server addresses separated by spaces." >&2

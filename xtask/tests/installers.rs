@@ -44,6 +44,12 @@ fn accepts_valid_network_settings() {
         ("192.0.2.10/24", "192.0.2.1", ""),
         ("198.51.100.2/16", "198.51.0.1", "203.0.113.53 2001:db8::53"),
         ("203.0.113.0/31", "203.0.113.1", ""),
+        ("dhcp", "", "2001:db8::53\n192.0.2.53"),
+        (
+            "dhcp",
+            "",
+            "2001:db8:0:0:0:0:0:53 ::ffff:192.0.2.53 :: ::1 2001:db8::",
+        ),
     ] {
         let (ok, stderr) = check_network(address, gateway, dns);
         assert!(ok, "{address} {gateway} {dns:?} rejected: {stderr}");
@@ -69,6 +75,16 @@ fn rejects_invalid_network_settings() {
         ("192.0.2.10/24", "192.0.2.1", "198.51.100", BAD_DNS),
         ("192.0.2.10/24", "192.0.2.1", "198.051.100.1", BAD_DNS),
         ("192.0.2.10/24", "192.0.2.1", "dns.example.com", BAD_DNS),
+        ("dhcp", "", "192.0.2.53\ninvalid", BAD_DNS),
+        ("dhcp", "", "::::", BAD_DNS),
+        ("dhcp", "", ":::", BAD_DNS),
+        ("dhcp", "", "2001:db8::1::2", BAD_DNS),
+        ("dhcp", "", "2001:db8:0:0:0:0:0:0:53", BAD_DNS),
+        ("dhcp", "", "2001:db8:0:0:0:0:53", BAD_DNS),
+        ("dhcp", "", "2001:db8::12345", BAD_DNS),
+        ("dhcp", "", ":2001:db8::53", BAD_DNS),
+        ("dhcp", "", "2001:db8::53:", BAD_DNS),
+        ("dhcp", "", "::ffff:192.0.2.300", BAD_DNS),
     ] {
         let (ok, stderr) = check_network(address, gateway, dns);
         assert!(!ok, "{address} {gateway} {dns:?} was accepted");

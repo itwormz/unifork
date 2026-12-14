@@ -28,8 +28,12 @@ fn version_parts(version: &str) -> Result<(u64, u64, u64), String> {
     Ok((part(1)?, part(2)?, part(3)?))
 }
 
+/// Reads a file with CRLF line endings turned into LF, as Python's text mode
+/// did, so the line-anchored patterns below match either kind of file.
 fn read(root: &Path, path: &str) -> Result<String, String> {
-    fs::read_to_string(root.join(path)).map_err(|error| format!("Cannot read {path}: {error}"))
+    fs::read_to_string(root.join(path))
+        .map(|text| text.replace("\r\n", "\n"))
+        .map_err(|error| format!("Cannot read {path}: {error}"))
 }
 
 fn write(root: &Path, path: &str, contents: &str) -> Result<(), String> {
@@ -428,6 +432,22 @@ mod tests {
             );
             assert_eq!(old.ends_with('\n'), new.ends_with('\n'), "{file}");
         }
+    }
+
+    #[test]
+    fn crlf_changelog_is_read_like_lf() {
+        let f = Fixture::new();
+        let cur = f.current.clone();
+        f.write_changelog(&format!(
+            "# Changelog\r\n\r\n## [Unreleased]\r\n\r\n- A fix.\r\n\r\n## [{cur}]\r\n\r\n- Initial release.\r\n"
+        ));
+        assert_eq!(notes(&f.root, &cur).unwrap(), "- Initial release.");
+        let next = format!(
+            "{}.0.0",
+            cur.split('.').next().unwrap().parse::<u64>().unwrap() + 1
+        );
+        prepare(&f.root, &next, DATE).unwrap();
+        assert_eq!(notes(&f.root, &next).unwrap(), "- A fix.");
     }
 
     #[test]
