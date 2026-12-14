@@ -1,6 +1,7 @@
 //! Publish README.md as UniFork's Docker Hub repository description.
 
 use std::path::Path;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use regex::{Captures, Regex};
@@ -13,10 +14,16 @@ const FULL_LIMIT: usize = 25_000;
 const SHORT_LIMIT: usize = 100;
 const IMAGES: [&str; 6] = [".png", ".svg", ".jpg", ".jpeg", ".gif", ".webp"];
 
+static SCHEME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^[a-z][a-z0-9+.-]*:").expect("valid regex"));
+/// The target of a markdown link or image, and the value of an HTML src or href.
+static TARGET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?P<left>\]\(|\b(?:src|href)=")(?P<url>[^)"\s]+)"#).expect("valid regex")
+});
+
 /// Where a README target points from outside the repository, at `git_ref`.
 fn absolute(url: &str, repository: &str, git_ref: &str) -> String {
-    let scheme = Regex::new(r"(?i)^[a-z][a-z0-9+.-]*:").expect("valid regex");
-    if scheme.is_match(url) || url.starts_with("//") {
+    if SCHEME.is_match(url) || url.starts_with("//") {
         return url.to_string();
     }
     if url.starts_with('#') {
@@ -32,10 +39,7 @@ fn absolute(url: &str, repository: &str, git_ref: &str) -> String {
 
 /// The README with every relative target made absolute at `git_ref`.
 pub fn render(readme: &str, repository: &str, git_ref: &str) -> Result<String, String> {
-    // The target of a markdown link or image, and the value of an HTML src or href.
-    let target =
-        Regex::new(r#"(?P<left>\]\(|\b(?:src|href)=")(?P<url>[^)"\s]+)"#).expect("valid regex");
-    let full = target.replace_all(readme, |m: &Captures| {
+    let full = TARGET.replace_all(readme, |m: &Captures| {
         format!("{}{}", &m["left"], absolute(&m["url"], repository, git_ref))
     });
     let size = full.len();
@@ -65,19 +69,15 @@ fn call(
     token: Option<&str>,
 ) -> Result<Value, String> {
     let fail = |e: ureq::Error| format!("Docker Hub request to {url} failed: {e}");
-    let mut response = if patch {
-        let mut request = agent.patch(url);
-        if let Some(token) = token {
-            request = request.header("Authorization", &format!("Bearer {token}"));
-        }
-        request.send_json(body).map_err(fail)?
+    let mut request = if patch {
+        agent.patch(url)
     } else {
-        let mut request = agent.post(url);
-        if let Some(token) = token {
-            request = request.header("Authorization", &format!("Bearer {token}"));
-        }
-        request.send_json(body).map_err(fail)?
+        agent.post(url)
     };
+    if let Some(token) = token {
+        request = request.header("Authorization", &format!("Bearer {token}"));
+    }
+    let mut response = request.send_json(body).map_err(fail)?;
     response
         .body_mut()
         .read_json::<Value>()
