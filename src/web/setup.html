@@ -115,8 +115,12 @@
 
   async function submit(action) {
     editing = true;
-    password.required = action === "save";
-    if (!form.reportValidity()) return;
+    const saving = action === "save";
+    password.required = saving;
+    password.disabled = !saving;
+    const valid = form.reportValidity();
+    password.disabled = false;
+    if (!valid) return;
     if (!trust.hidden && fingerprint.value.trim() && !confirm.checked) {
       showStatus("Confirm the detected certificate to continue.", "error");
       confirm.focus();

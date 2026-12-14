@@ -15,6 +15,7 @@ use tokio::{
 use tokio_rustls::TlsAcceptor;
 use unifork::{
     driver::unifi::{Config, Fingerprint},
+    store::Store,
     web::{controller_access, setup},
 };
 
@@ -128,6 +129,16 @@ fn command(dir: &Path) -> Command {
     command
 }
 
+async fn offline_state() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    Store::open(&dir.path().join("unifork.db"))
+        .unwrap()
+        .write(|repo| repo.set_setting("check_for_updates", false.into()))
+        .await
+        .unwrap();
+    dir
+}
+
 async fn start(mut command: Command) -> (String, Client, Process) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -216,7 +227,7 @@ async fn wait_for_application(client: &Client, url: &str) {
 #[tokio::test]
 async fn environment_installation_confirms_certificate_before_sending_token() {
     let mut gateway = Gateway::start().await;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = offline_state().await;
     let password_hash = {
         use std::io::Write;
         let mut process = Command::new(BIN)
@@ -374,7 +385,7 @@ fn onboarding_surfaces_unreadable_settings_and_trust_files() {
 #[tokio::test]
 async fn first_run_checks_connection_and_persists_only_after_save() {
     let gateway = Gateway::start().await;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = offline_state().await;
     let mut command = command(dir.path());
     command.env("UNIFORK_SETUP", "1");
     let (url, client, _process) = start(command).await;
