@@ -13,7 +13,10 @@ use tokio::{
     net::TcpListener,
 };
 use tokio_rustls::TlsAcceptor;
-use unifork::driver::unifi::Fingerprint;
+use unifork::{
+    driver::unifi::{Config, Fingerprint},
+    web::{controller_access, setup},
+};
 
 const CONTROLLER_KEY: &str = "synthetic-controller-key";
 const PASSWORD: &str = "synthetic-admin-password";
@@ -226,6 +229,22 @@ async fn environment_installation_confirms_certificate_before_sending_token() {
         client.post(&url).send().await.unwrap().status(),
         StatusCode::FORBIDDEN
     );
+    for (size, status) in [
+        (8 * 1024, StatusCode::UNAUTHORIZED),
+        (17 * 1024, StatusCode::PAYLOAD_TOO_LARGE),
+    ] {
+        assert_eq!(
+            form(
+                client.post(format!("{url}/login")),
+                &[("user", "admin"), ("password", &"x".repeat(size))],
+            )
+            .send()
+            .await
+            .unwrap()
+            .status(),
+            status,
+        );
+    }
     let cookie = login(&client, &url).await;
     let page = client
         .get(&url)
@@ -320,6 +339,22 @@ async fn environment_installation_confirms_certificate_before_sending_token() {
         );
         assert!(output.stdout.starts_with(b"PBR:"));
     }
+}
+
+#[test]
+fn onboarding_surfaces_unreadable_settings_and_trust_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let controller = Config::new("https://192.0.2.1", "default", CONTROLLER_KEY).unwrap();
+    assert!(setup::Settings::load(dir.path()).unwrap().is_none());
+    assert!(
+        controller_access::saved_fingerprint(dir.path(), &controller)
+            .unwrap()
+            .is_none()
+    );
+    std::fs::create_dir(dir.path().join("controller-setup.json")).unwrap();
+    std::fs::create_dir(dir.path().join("controller-trust.json")).unwrap();
+    assert!(setup::Settings::load(dir.path()).is_err());
+    assert!(controller_access::saved_fingerprint(dir.path(), &controller).is_err());
 }
 
 #[tokio::test]
