@@ -15,6 +15,9 @@
 [![Latest release](https://img.shields.io/github/v/release/itwormz/unifork?sort=semver&label=release&color=626bdf&logo=github)](https://github.com/itwormz/unifork/releases)
 [![Tests](https://github.com/itwormz/unifork/actions/workflows/tests.yml/badge.svg)](https://github.com/itwormz/unifork/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-dea584?logo=rust&logoColor=white)](Cargo.toml)
+[![Svelte 5](https://img.shields.io/badge/Svelte-5-ff3e00?logo=svelte&logoColor=white)](ui/package.json)
+[![Docker image](https://img.shields.io/badge/docker-ghcr.io%2Fitwormz%2Funifork-2496ED?logo=docker&logoColor=white)](https://github.com/itwormz/unifork/pkgs/container/unifork)
 
 </p>
 
@@ -181,6 +184,37 @@ Before 0.0.3 the gateway variables were named `UNIFORK_URL`, `UNIFORK_TOKEN` and
 See the [UniFi compatibility report](docs/compatibility.md).
 
 ## 🛠️ Development
+
+### Technologies
+
+| Part | Technologies |
+| --- | --- |
+| Server | Rust, Tokio, axum |
+| Storage | SQLite (rusqlite) with built-in backups |
+| Network | reqwest and rustls for the UniFi API and lists, hickory-resolver for domains |
+| Updates | sigstore-verify checks the GitHub attestation of a release before installing it |
+| Interface | Svelte 5, TypeScript, Vite; embedded into the binary with rust-embed |
+| Tests | cargo test, Vitest, Testing Library |
+
+### Project structure
+
+```text
+.
+├── src/
+│   ├── model/      # routing types and validation, no other dependencies
+│   ├── store/      # SQLite: drafts, applied state, backups
+│   ├── fetch/      # DNS resolution and list download
+│   ├── driver/     # router contract and the UniFi driver
+│   ├── core/       # plan, apply, sync, failover, settings
+│   └── web/        # HTTP server, sign-in, API v2, updates
+├── ui/             # Svelte interface
+├── tests/          # API tests against a fake router
+├── xtask/          # release and packaging tasks: cargo xtask
+├── proxmox/        # Proxmox VE installer in the community-scripts format
+├── packaging/      # systemd unit
+├── scripts/        # systemd installer, screenshots
+└── docs/           # compatibility, updates, settings transfer
+```
 
 Build the UI with Node.js 26 or later, then the binary with a current Rust toolchain. Cargo embeds `ui/dist` into the binary.
 
