@@ -98,7 +98,44 @@ fn data_dir() -> Result<PathBuf, Error> {
     builder
         .create(&dir)
         .map_err(|error| format!("cannot create data directory {}: {error}", dir.display()))?;
+    ensure_writable(&dir)?;
     Ok(dir)
+}
+
+/// Fails early, with a fix, when the data directory exists but UniFork cannot
+/// write to it: Docker creates a missing host folder for a bind mount as root,
+/// and SQLite would only report "unable to open database file".
+#[cfg(unix)]
+fn ensure_writable(dir: &std::path::Path) -> Result<(), Error> {
+    use rustix::fs::{Access, AtFlags, CWD, accessat};
+    use std::os::unix::fs::MetadataExt;
+
+    let Err(error) = accessat(
+        CWD,
+        dir,
+        Access::WRITE_OK | Access::EXEC_OK,
+        AtFlags::EACCESS,
+    ) else {
+        return Ok(());
+    };
+    let uid = rustix::process::geteuid().as_raw();
+    let gid = rustix::process::getegid().as_raw();
+    let owner = std::fs::metadata(dir)
+        .map(|meta| format!("; it belongs to uid {}, gid {}", meta.uid(), meta.gid()))
+        .unwrap_or_default();
+    Err(format!(
+        "data directory {} is not writable by UniFork (uid {uid}, gid {gid}{owner}): {error}. \
+         If it is a host folder mounted into Docker, either create the folder as your own user \
+         and run the container as you with `user: \"<uid>:<gid>\"` in Compose, \
+         or run `sudo chown -R {uid}:{gid}` on the host folder.",
+        dir.display()
+    )
+    .into())
+}
+
+#[cfg(not(unix))]
+fn ensure_writable(_: &std::path::Path) -> Result<(), Error> {
+    Ok(())
 }
 
 async fn serve() -> Result<(), Error> {
@@ -214,5 +251,43 @@ fn controller_fingerprint(
     match env_fingerprint()? {
         Some(pin) => Ok(Some(pin)),
         None => web::controller_access::saved_fingerprint(dir, config),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    #[test]
+    fn data_dir_accepts_a_writable_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(ensure_writable(dir.path()).is_ok());
+    }
+
+    #[test]
+    fn data_dir_explains_an_unwritable_directory() {
+        // Effective root writes through any mode bits, so there is nothing to refuse.
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
+        let error = ensure_writable(dir.path()).unwrap_err().to_string();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let uid = rustix::process::geteuid().as_raw();
+        let gid = rustix::process::getegid().as_raw();
+        let path = dir.path().display().to_string();
+        for expected in [
+            format!("data directory {path} is not writable by UniFork (uid {uid}, gid {gid}"),
+            format!("sudo chown -R {uid}:{gid}"),
+            "user:".to_string(),
+        ] {
+            assert!(
+                error.contains(&expected),
+                "{expected:?} missing in {error:?}"
+            );
+        }
     }
 }
