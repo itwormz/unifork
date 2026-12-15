@@ -20,8 +20,8 @@ var_unprivileged="${var_unprivileged:-1}"
 # The engine draws headers only for catalog apps; seed its cache with ours.
 _cs_header="$(declare -f community_scripts_dir >/dev/null 2>&1 && community_scripts_dir || echo /usr/local/community-scripts)/headers/ct/unifork"
 _cs_banner="$(_cs_fetch_text "headers/ct/unifork" 2>/dev/null)" || true
-if [[ -n "$_cs_banner" ]]; then
-  mkdir -p "${_cs_header%/*}" 2>/dev/null && printf '%s\n' "$_cs_banner" >"$_cs_header" 2>/dev/null || true
+if [[ -n "$_cs_banner" ]] && mkdir -p "${_cs_header%/*}" 2>/dev/null; then
+  printf '%s\n' "$_cs_banner" 2>/dev/null >"$_cs_header" || true
 fi
 
 header_info "$APP"
