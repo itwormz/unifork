@@ -25,7 +25,7 @@ Each release includes:
 | Asset | Contents |
 | --- | --- |
 | `unifork-<version>-linux-<arch>.tar.gz` | One archive per architecture, `x86_64` and `aarch64`. Put `unifork`, `unifork.service`, `unifork.env.example`, `README.md` and `LICENSE` at the archive root. |
-| `SHA256SUMS` | One standard SHA-256 checksum line per archive, using its exact filename. |
+| `SHA256SUMS` | One standard SHA-256 checksum line per archive, using its exact filename, and one per architecture for the `unifork` executable inside it, named `unifork-<version>-linux-<arch>`. |
 | `<archive>.sigstore.json` | The GitHub `actions/attest` Sigstore bundle for that exact archive, using the archive filename as the in-toto subject name. |
 
 After building the static musl binary, run

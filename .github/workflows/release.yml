@@ -232,6 +232,11 @@ jobs:
             bundles+=("$bundle")
           done
           sha256sum "${archives[@]}" > SHA256SUMS
+          # Installers that keep only the unpacked executable verify it by this name.
+          for archive in "${archives[@]}"; do
+            binary=$(tar -xzOf "$archive" unifork | sha256sum)
+            printf '%s  %s\n' "${binary%% *}" "${archive%.tar.gz}" >> SHA256SUMS
+          done
           gh release create "v$VERSION" "${archives[@]}" "${bundles[@]}" SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "UniFork $VERSION" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
