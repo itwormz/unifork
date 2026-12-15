@@ -34,7 +34,7 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -x /opt/unifork/unifork ]]; then
+  if [[ ! -d /opt/unifork ]]; then
     msg_error "No UniFork Installation Found!"
     exit
   fi
@@ -47,14 +47,23 @@ function update_script() {
     CLEAN_INSTALL=1 fetch_and_deploy_gh_release "unifork" "itwormz/unifork" "prebuild" "latest" "/opt/unifork" "unifork-*-linux-$(arch_resolve x86_64 aarch64).tar.gz"
 
     msg_info "Verifying UniFork"
-    if ! curl -fsSL "https://github.com/itwormz/unifork/releases/download/v$(<~/.unifork)/SHA256SUMS" |
-      awk -v name="unifork-$(<~/.unifork)-linux-$(arch_resolve x86_64 aarch64)" \
-        '$2 == name {print $1 "  /opt/unifork/unifork"; found++} END {exit found != 1}' |
-      sha256sum --check --strict --status; then
+    if ! curl -fsSL --retry 3 -o /tmp/unifork.sums "https://github.com/itwormz/unifork/releases/download/v$(<~/.unifork)/SHA256SUMS"; then
+      rm -f /opt/unifork/unifork
+      msg_error "Could not download SHA256SUMS of UniFork $(<~/.unifork)"
+      exit 1
+    fi
+    if ! awk -v name="unifork-$(<~/.unifork)-linux-$(arch_resolve x86_64 aarch64)" \
+      '$2 == name {print $1 "  /opt/unifork/unifork"; found++} END {exit found != 1}' /tmp/unifork.sums >/tmp/unifork.sum; then
+      rm -f /opt/unifork/unifork
+      msg_error "SHA256SUMS of UniFork $(<~/.unifork) lists no checksum for its binary"
+      exit 1
+    fi
+    if ! sha256sum --check --strict --status /tmp/unifork.sum; then
       rm -f /opt/unifork/unifork
       msg_error "The UniFork binary does not match SHA256SUMS of its release"
       exit 1
     fi
+    rm -f /tmp/unifork.sums /tmp/unifork.sum
     msg_ok "Verified UniFork"
 
     msg_info "Starting Service"

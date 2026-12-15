@@ -34,7 +34,6 @@ with Rust and cargo installed. Pass the version without the leading
 `v` and set `SOURCE_DATE_EPOCH` to the release commit timestamp in seconds.
 The command defaults to epoch 0 and prints the path of the finished archive.
 Run `cargo test --manifest-path xtask/Cargo.toml` to check the archive and environment template.
-Those tests also check the Proxmox installer's network validation, so they need Bash.
 
 On each native Alpine image build, pass `OCI_VERSION`, `UNIFORK_BUILD_COMMIT`
 and `UNIFORK_BUILD_DATE` for the release's version, source revision and creation

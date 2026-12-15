@@ -13,7 +13,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- The Proxmox VE installer runs on the community-scripts engine, with the whiptail menus of the Proxmox VE Helper-Scripts and a new install command. Containers created by the old installer keep updating with `update`.
+- The Proxmox VE installer runs on the community-scripts engine, with the whiptail menus of the Proxmox VE Helper-Scripts and a new install command. In new containers UniFork runs as root, as community-scripts requires, with the systemd hardening kept, and the console shows the community-scripts login message instead of the UniFork banner. Containers created by the old installer keep updating with `update`.
 
 ### Fixed
 
