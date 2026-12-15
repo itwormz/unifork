@@ -15,6 +15,9 @@
 [![Последний выпуск](https://img.shields.io/github/v/release/itwormz/unifork?sort=semver&label=release&color=626bdf&logo=github)](https://github.com/itwormz/unifork/releases)
 [![Тесты](https://github.com/itwormz/unifork/actions/workflows/tests.yml/badge.svg)](https://github.com/itwormz/unifork/actions/workflows/tests.yml)
 [![Лицензия: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-dea584?logo=rust&logoColor=white)](Cargo.toml)
+[![Svelte 5](https://img.shields.io/badge/Svelte-5-ff3e00?logo=svelte&logoColor=white)](ui/package.json)
+[![Docker image](https://img.shields.io/badge/docker-ghcr.io%2Fitwormz%2Funifork-2496ED?logo=docker&logoColor=white)](https://github.com/itwormz/unifork/pkgs/container/unifork)
 
 </p>
 
@@ -180,6 +183,37 @@ UniFork читает настройки из переменных окружен
 См. [отчёт о совместимости с UniFi](docs/compatibility.ru.md).
 
 ## 🛠️ Разработка
+
+### Технологии
+
+| Часть | Технологии |
+| --- | --- |
+| Сервер | Rust, Tokio, axum |
+| Хранение | SQLite (rusqlite) со встроенными резервными копиями |
+| Сеть | reqwest и rustls для API UniFi и списков, hickory-resolver для доменов |
+| Обновления | sigstore-verify проверяет аттестацию GitHub у выпуска перед установкой |
+| Интерфейс | Svelte 5, TypeScript, Vite; встраивается в бинарник через rust-embed |
+| Тесты | cargo test, Vitest, Testing Library |
+
+### Структура проекта
+
+```text
+.
+├── src/
+│   ├── model/      # типы маршрутизации и проверки, без других зависимостей
+│   ├── store/      # SQLite: черновик, применённое состояние, резервные копии
+│   ├── fetch/      # разрешение доменов и загрузка списков
+│   ├── driver/     # контракт роутера и драйвер UniFi
+│   ├── core/       # план, применение, синхронизация, failover, настройки
+│   └── web/        # HTTP-сервер, вход, API v2, обновления
+├── ui/             # интерфейс на Svelte
+├── tests/          # тесты API на поддельном роутере
+├── xtask/          # задачи выпуска и сборки: cargo xtask
+├── proxmox/        # установщик для Proxmox VE в формате community-scripts
+├── packaging/      # unit для systemd
+├── scripts/        # установщик для systemd, скриншоты
+└── docs/           # совместимость, обновления, перенос настроек
+```
 
 Соберите интерфейс с Node.js 26 и новее, затем программу актуальным Rust. Cargo встраивает `ui/dist` в бинарник.
 
