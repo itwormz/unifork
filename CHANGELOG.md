@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.6] - 2026-12-15
+
 ### Added
 
 - `SHA256SUMS` also lists the `unifork` executable of each architecture.
@@ -86,3 +88,4 @@ and this project follows [Semantic Versioning](https://semver.org/).
 [0.0.3]: https://github.com/itwormz/unifork/releases/tag/v0.0.3
 [0.0.4]: https://github.com/itwormz/unifork/releases/tag/v0.0.4
 [0.0.5]: https://github.com/itwormz/unifork/releases/tag/v0.0.5
+[0.0.6]: https://github.com/itwormz/unifork/releases/tag/v0.0.6
