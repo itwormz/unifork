@@ -126,7 +126,9 @@ The engine asks once per Proxmox host whether to send anonymous install diagnost
 
 After installation, open `https://<container-IP>:4188/setup`.
 
-To upgrade, run `update` inside the container.
+- Settings: `/etc/unifork/unifork.env`. After editing, run `systemctl restart unifork`.
+- Data: `/var/lib/unifork`.
+- Updates: in the UniFork interface, or run `update` inside the container.
 
 ### 🐧 Linux with systemd
 
@@ -149,7 +151,7 @@ To let UniFork install updates itself, give the service user the program directo
 
 ## ⚙️ Configuration
 
-UniFork reads its settings from environment variables: `unifork.env` for Docker, `/etc/unifork/unifork.env` for systemd.
+UniFork reads its settings from environment variables: `unifork.env` for Docker, `/etc/unifork/unifork.env` for systemd and Proxmox.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |

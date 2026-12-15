@@ -125,7 +125,9 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/itwormz/unifork/main/pro
 
 После установки откройте `https://<IP-контейнера>:4188/setup`.
 
-Для обновления выполните `update` внутри контейнера.
+- Настройки: `/etc/unifork/unifork.env`. После правки выполните `systemctl restart unifork`.
+- Данные: `/var/lib/unifork`.
+- Обновление: в интерфейсе UniFork или командой `update` в контейнере.
 
 ### 🐧 Linux с systemd
 
@@ -148,7 +150,7 @@ journalctl -u unifork
 
 ## ⚙️ Настройки
 
-UniFork читает настройки из переменных окружения: `unifork.env` для Docker, `/etc/unifork/unifork.env` для systemd.
+UniFork читает настройки из переменных окружения: `unifork.env` для Docker, `/etc/unifork/unifork.env` для systemd и Proxmox.
 
 | Переменная | По умолчанию | Назначение |
 | --- | --- | --- |

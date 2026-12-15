@@ -39,6 +39,11 @@ function update_script() {
     exit
   fi
 
+  # UniFork can update itself from its interface; start from the version it runs.
+  if [[ -x /opt/unifork/unifork ]] && UNIFORK_VERSION=$(/opt/unifork/unifork --version 2>/dev/null); then
+    awk '{print $2}' <<<"$UNIFORK_VERSION" >~/.unifork
+  fi
+
   if check_for_gh_release "unifork" "itwormz/unifork"; then
     msg_info "Stopping Service"
     systemctl stop unifork
