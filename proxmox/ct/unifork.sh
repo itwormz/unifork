@@ -45,31 +45,39 @@ function update_script() {
   fi
 
   if check_for_gh_release "unifork" "itwormz/unifork"; then
+    # Unpack beside the live installation; it keeps running until the release is verified.
+    CLEAN_INSTALL=1 fetch_and_deploy_gh_release "unifork" "itwormz/unifork" "prebuild" "$CHECK_UPDATE_RELEASE" "/opt/unifork.new" "unifork-*-linux-$(arch_resolve x86_64 aarch64).tar.gz"
+
+    msg_info "Verifying UniFork"
+    UNIFORK_SUMS=$(mktemp -d)
+    if ! curl -fsSL --retry 3 -o "$UNIFORK_SUMS/all" "https://github.com/itwormz/unifork/releases/download/$CHECK_UPDATE_RELEASE/SHA256SUMS"; then
+      rm -rf /opt/unifork.new "$UNIFORK_SUMS"
+      msg_error "Could not download SHA256SUMS of UniFork $CHECK_UPDATE_RELEASE"
+      exit 1
+    fi
+    if ! awk -v name="unifork-${CHECK_UPDATE_RELEASE#v}-linux-$(arch_resolve x86_64 aarch64)" \
+      '$2 == name {print $1 "  /opt/unifork.new/unifork"; found++} END {exit found != 1}' "$UNIFORK_SUMS/all" >"$UNIFORK_SUMS/binary"; then
+      rm -rf /opt/unifork.new "$UNIFORK_SUMS"
+      msg_error "SHA256SUMS of UniFork $CHECK_UPDATE_RELEASE lists no checksum for its binary"
+      exit 1
+    fi
+    if ! sha256sum --check --strict --status "$UNIFORK_SUMS/binary"; then
+      rm -rf /opt/unifork.new "$UNIFORK_SUMS"
+      msg_error "The UniFork binary does not match SHA256SUMS of its release"
+      exit 1
+    fi
+    rm -rf "$UNIFORK_SUMS"
+    msg_ok "Verified UniFork"
+
     msg_info "Stopping Service"
     systemctl stop unifork
     msg_ok "Stopped Service"
 
-    CLEAN_INSTALL=1 fetch_and_deploy_gh_release "unifork" "itwormz/unifork" "prebuild" "latest" "/opt/unifork" "unifork-*-linux-$(arch_resolve x86_64 aarch64).tar.gz"
-
-    msg_info "Verifying UniFork"
-    if ! curl -fsSL --retry 3 -o /tmp/unifork.sums "https://github.com/itwormz/unifork/releases/download/v$(<~/.unifork)/SHA256SUMS"; then
-      rm -f /opt/unifork/unifork
-      msg_error "Could not download SHA256SUMS of UniFork $(<~/.unifork)"
-      exit 1
-    fi
-    if ! awk -v name="unifork-$(<~/.unifork)-linux-$(arch_resolve x86_64 aarch64)" \
-      '$2 == name {print $1 "  /opt/unifork/unifork"; found++} END {exit found != 1}' /tmp/unifork.sums >/tmp/unifork.sum; then
-      rm -f /opt/unifork/unifork
-      msg_error "SHA256SUMS of UniFork $(<~/.unifork) lists no checksum for its binary"
-      exit 1
-    fi
-    if ! sha256sum --check --strict --status /tmp/unifork.sum; then
-      rm -f /opt/unifork/unifork
-      msg_error "The UniFork binary does not match SHA256SUMS of its release"
-      exit 1
-    fi
-    rm -f /tmp/unifork.sums /tmp/unifork.sum
-    msg_ok "Verified UniFork"
+    # Replace only the release files; anything else in /opt/unifork stays.
+    msg_info "Installing UniFork"
+    cp -a /opt/unifork.new/. /opt/unifork/
+    rm -rf /opt/unifork.new
+    msg_ok "Installed UniFork"
 
     msg_info "Starting Service"
     systemctl start unifork

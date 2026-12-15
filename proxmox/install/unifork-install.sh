@@ -16,23 +16,24 @@ update_os
 fetch_and_deploy_gh_release "unifork" "itwormz/unifork" "prebuild" "latest" "/opt/unifork" "unifork-*-linux-$(arch_resolve x86_64 aarch64).tar.gz"
 
 msg_info "Verifying UniFork"
-if ! curl -fsSL --retry 3 -o /tmp/unifork.sums "https://github.com/itwormz/unifork/releases/download/v$(<~/.unifork)/SHA256SUMS"; then
-  rm -f /opt/unifork/unifork
+UNIFORK_SUMS=$(mktemp -d)
+if ! curl -fsSL --retry 3 -o "$UNIFORK_SUMS/all" "https://github.com/itwormz/unifork/releases/download/v$(<~/.unifork)/SHA256SUMS"; then
+  rm -rf /opt/unifork/unifork "$UNIFORK_SUMS"
   msg_error "Could not download SHA256SUMS of UniFork $(<~/.unifork)"
   exit 1
 fi
 if ! awk -v name="unifork-$(<~/.unifork)-linux-$(arch_resolve x86_64 aarch64)" \
-  '$2 == name {print $1 "  /opt/unifork/unifork"; found++} END {exit found != 1}' /tmp/unifork.sums >/tmp/unifork.sum; then
-  rm -f /opt/unifork/unifork
+  '$2 == name {print $1 "  /opt/unifork/unifork"; found++} END {exit found != 1}' "$UNIFORK_SUMS/all" >"$UNIFORK_SUMS/binary"; then
+  rm -rf /opt/unifork/unifork "$UNIFORK_SUMS"
   msg_error "SHA256SUMS of UniFork $(<~/.unifork) lists no checksum for its binary"
   exit 1
 fi
-if ! sha256sum --check --strict --status /tmp/unifork.sum; then
-  rm -f /opt/unifork/unifork
+if ! sha256sum --check --strict --status "$UNIFORK_SUMS/binary"; then
+  rm -rf /opt/unifork/unifork "$UNIFORK_SUMS"
   msg_error "The UniFork binary does not match SHA256SUMS of its release"
   exit 1
 fi
-rm -f /tmp/unifork.sums /tmp/unifork.sum
+rm -rf "$UNIFORK_SUMS"
 msg_ok "Verified UniFork"
 
 msg_info "Configuring UniFork"
