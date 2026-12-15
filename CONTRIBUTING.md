@@ -18,9 +18,8 @@ privately through the [security policy](SECURITY.md).
 
 1. Open an issue to discuss substantial changes. Small documentation fixes can
    go directly to a pull request.
-2. Target the `dev` integration branch. Protected `main` receives release pull
-   requests with required CI checks and linear history. Releases use `v*` tags
-   from `main`.
+2. Target the `dev` integration branch. See [Branches and names](#branches-and-names)
+   for what goes to `main` and how to name a pull request.
 3. Keep each commit focused and follow [Conventional Commits](https://www.conventionalcommits.org/).
    Examples include `fix: preserve exit order on import` and
    `docs: clarify the backup location`.
@@ -29,6 +28,38 @@ privately through the [security policy](SECURITY.md).
    notes to the maintainer.
 5. Describe the user-facing change, the checks run, and the platforms tested.
 6. CodeRabbit reviews a pull request once it has the `coderabbit-ready` label.
+
+## Branches and names
+
+Name pull requests and commits `<type>(<scope>): <change>`. The scope is
+optional, for example `proxmox`, `docker`, `systemd`, `ui`, `updates` or
+`release`. The **PR rules** check enforces the pull request title.
+
+| Type | Use for | Changelog |
+|---|---|---|
+| `feat` | A new capability | Added or Changed |
+| `fix` | A bug fix | Fixed |
+| `docs` | README and `docs/` only | No |
+| `ci` | Workflows | No |
+| `build` | xtask, Dockerfile, `packaging/` | Only when release files change |
+| `test`, `refactor`, `perf` | No change in behavior | No, unless users notice |
+| `chore(deps)` | Dependency updates, also from Dependabot | Only when users notice |
+
+Everything goes to `dev` first. `main` takes only these pull requests:
+
+- **A release:** `release/vX.Y.Z` named `release: vX.Y.Z`, opened by the
+  release workflow. Application changes reach `main` only this way.
+- **A fix to what users read or run from `main`, or to the build:** type
+  `docs`, `fix`, `build` or `ci`, changing only documentation, `proxmox/`,
+  `scripts/`, workflows, xtask, `packaging/` or the Dockerfile. Bring the same
+  change to `dev` by merging `main` into `dev` afterwards.
+
+A changelog entry tells users what changed and what to do. Add it under
+`## [Unreleased]` in the pull request that makes the change, in the
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) sections Added,
+Changed, Deprecated, Removed, Fixed and Security. A release is tagged
+`vX.Y.Z` and titled `UniFork X.Y.Z`. Its notes and the release pull request
+body are that version's changelog section.
 
 ## Interface text and translations
 
@@ -48,8 +79,9 @@ cargo clippy --all-targets --features fake-driver -- -D warnings
 cargo test --features fake-driver
 (cd ui && npm test && npx svelte-check && npm run build)
 deslop-please
-python3 scripts/test_packaging.py
-python3 -B scripts/test_release_version.py
+cargo fmt --manifest-path xtask/Cargo.toml --check
+cargo clippy --manifest-path xtask/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path xtask/Cargo.toml
 ```
 
 Regenerate screenshots with `npm --prefix scripts/screenshots ci && npm --prefix scripts/screenshots exec -- playwright install chromium && npm --prefix scripts/screenshots run shoot`.
@@ -105,8 +137,9 @@ default.
 2. Run **Prepare or tag release** in GitHub Actions, select `dev`, and enter
    a stable version such as `0.0.2` without the `v` prefix. The workflow
    updates the Cargo and npm versions, dates the changelog entry in UTC, and
-   opens `release/v<version>` against `main` with the `coderabbit-ready`
-   label, so CodeRabbit reviews every release.
+   opens `release/v<version>` against `main` as `release: v<version>` with the
+   `coderabbit-ready` label, so CodeRabbit reviews every release. It stops if
+   `dev` lacks a commit from `main`.
 3. Review the release PR, wait for the required checks, and merge it into
    `main`. The same workflow then checks the merged versions and changelog,
    tags the merge commit as `v<version>`, and pushes the tag with
@@ -115,8 +148,7 @@ default.
    would not start it.
 4. Check that the run publishes both Linux archives, their Sigstore bundles,
    and `SHA256SUMS`. Verify that the GHCR version and `latest` tags each
-   resolve to the attested amd64/arm64 index. Merge `main` back into `dev`
-   before preparing the next release.
+   resolve to the attested amd64/arm64 index. Merge `main` back into `dev`.
 
 If automatic tagging fails, or for a release without a release PR, push the
 tag yourself. The updater accepts it the same way, because it checks the

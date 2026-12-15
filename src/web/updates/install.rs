@@ -358,6 +358,20 @@ mod tests {
         );
     }
 
+    /// Releases also list each executable, for installers that only keep the
+    /// unpacked binary; the updater must still match the archive line alone.
+    #[test]
+    fn checksum_ignores_binary_lines() {
+        let archive = "a".repeat(64);
+        let binary = "b".repeat(64);
+        let sums = format!(
+            "{archive}  unifork-0.0.6-linux-x86_64.tar.gz\n{binary}  unifork-0.0.6-linux-x86_64\n"
+        );
+        let name = "unifork-0.0.6-linux-x86_64.tar.gz";
+        assert!(checksum_matches(sums.as_bytes(), name, &archive));
+        assert!(!checksum_matches(sums.as_bytes(), name, &binary));
+    }
+
     #[cfg(unix)]
     #[test]
     fn availability_distinguishes_docker_systemd_and_read_only_binary() {

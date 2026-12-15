@@ -102,19 +102,33 @@ Update with `docker compose pull && docker compose up -d`.
 
 Releases are also on Docker Hub as `itwormz/unifork`, the same signed image as on GHCR.
 
+#### Data in a host folder
+
+UniFork runs as uid 65532. If Docker creates the host folder, the folder belongs to root, and UniFork stops at startup with a hint. Give the folder to UniFork:
+
+```sh
+sudo chown -R 65532:65532 /srv/unifork
+```
+
+Or create the folder as your own user and add `user: "<uid>:<gid>"` from `id -u` and `id -g` to the service. In both cases, mount the folder instead of the volume: `- /srv/unifork:/var/lib/unifork`.
+
 ### 🖥️ Proxmox VE
 
 Run as root in the Proxmox node shell:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/itwormz/unifork/main/scripts/install-proxmox.sh)
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/itwormz/unifork/main/proxmox/ct/unifork.sh)"
 ```
 
-**Default** uses DHCP. **Advanced** lets you set the bridge, VLAN, static IPv4, gateway, DNS, storage, CPU, RAM, disk size, and start at boot.
+The installer uses the [community-scripts](https://community-scripts.org) engine, with the same menus as the Proxmox VE Helper-Scripts. **Default** creates a Debian 13 container with DHCP. **Advanced** lets you set the storage, bridge, VLAN, static IPv4, DNS, CPU, RAM and disk size.
+
+The engine asks once per Proxmox host whether to send anonymous install diagnostics to community-scripts. The answer is stored in `/usr/local/community-scripts/diagnostics`.
 
 After installation, open `https://<container-IP>:4188/setup`.
 
-To upgrade, run `update` inside the container.
+- Settings: `/etc/unifork/unifork.env`. After editing, run `systemctl restart unifork`.
+- Data: `/var/lib/unifork`.
+- Updates: in the UniFork interface, or run `update` inside the container.
 
 ### 🐧 Linux with systemd
 
@@ -137,7 +151,7 @@ To let UniFork install updates itself, give the service user the program directo
 
 ## ⚙️ Configuration
 
-UniFork reads its settings from environment variables: `unifork.env` for Docker, `/etc/unifork/unifork.env` for systemd.
+UniFork reads its settings from environment variables: `unifork.env` for Docker, `/etc/unifork/unifork.env` for systemd and Proxmox.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |

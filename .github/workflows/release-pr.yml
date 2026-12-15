@@ -33,18 +33,27 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Check that dev has everything on main
+        run: |
+          if ! git merge-base --is-ancestor origin/main HEAD; then
+            echo "::error::Merge main into dev before preparing a release"
+            exit 1
+          fi
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal
       - name: Prepare release metadata
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          python3 scripts/release_version.py prepare "$VERSION"
-          python3 scripts/release_version.py notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
+          cargo +stable xtask release prepare "$VERSION"
+          cargo +stable xtask release notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
           git add Cargo.toml Cargo.lock ui/package.json ui/package-lock.json CHANGELOG.md
           if ! git diff --cached --quiet; then
             git -c user.name="UniFork release automation" \
               -c user.email="release@users.noreply.github.com" \
-              commit -m "chore(release): prepare v$VERSION"
+              commit -m "release: prepare v$VERSION"
           fi
       - name: Push release branch and open PR
         env:
@@ -68,7 +77,7 @@ jobs:
           gh auth setup-git --hostname github.com
           git push origin "HEAD:refs/heads/$branch"
           # The label asks CodeRabbit to review every release PR (see .coderabbit.yaml).
-          gh pr create --base main --head "$branch" --title "chore(release): v$VERSION" \
+          gh pr create --base main --head "$branch" --title "release: v$VERSION" \
             --label coderabbit-ready --body-file "$RUNNER_TEMP/release-notes.md"
 
   # A tag pushed with GITHUB_TOKEN would not start release.yml. The release
@@ -88,6 +97,8 @@ jobs:
           ref: ${{ github.event.pull_request.merge_commit_sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal
       - name: Validate the merged release
         id: release
         env:
@@ -96,7 +107,7 @@ jobs:
           version="${RELEASE_BRANCH#release/v}"
           [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           git merge-base --is-ancestor HEAD origin/main
-          python3 scripts/release_version.py notes "$version" > /dev/null
+          cargo +stable xtask release notes "$version" > /dev/null
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
       - name: Push the release tag
         env:

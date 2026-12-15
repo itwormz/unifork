@@ -101,19 +101,33 @@ volumes:
 
 Выпуски есть и на Docker Hub как `itwormz/unifork` — тот же подписанный образ, что на GHCR.
 
+#### Данные в папке на хосте
+
+UniFork работает с uid 65532. Если папку на хосте создаёт Docker, она принадлежит root, и UniFork останавливается при запуске с подсказкой. Отдайте папку UniFork:
+
+```sh
+sudo chown -R 65532:65532 /srv/unifork
+```
+
+Или создайте папку от своего пользователя и добавьте в сервис `user: "<uid>:<gid>"` со значениями из `id -u` и `id -g`. В обоих случаях подключите папку вместо тома: `- /srv/unifork:/var/lib/unifork`.
+
 ### 🖥️ Proxmox VE
 
 В консоли узла Proxmox от root:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/itwormz/unifork/main/scripts/install-proxmox.sh)
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/itwormz/unifork/main/proxmox/ct/unifork.sh)"
 ```
 
-**Default** использует DHCP. В **Advanced** доступны мост, VLAN, статический IPv4, шлюз, DNS, хранилище, CPU, RAM, диск и автозапуск.
+Установщик работает на движке [community-scripts](https://community-scripts.org), меню те же, что в Proxmox VE Helper-Scripts. **Default** создаёт контейнер Debian 13 с DHCP. В **Advanced** можно задать хранилище, мост, VLAN, статический IPv4, DNS, CPU, RAM и размер диска.
+
+Движок один раз на каждом хосте Proxmox спрашивает, отправлять ли анонимную диагностику установки в community-scripts. Ответ хранится в `/usr/local/community-scripts/diagnostics`.
 
 После установки откройте `https://<IP-контейнера>:4188/setup`.
 
-Для обновления выполните `update` внутри контейнера.
+- Настройки: `/etc/unifork/unifork.env`. После правки выполните `systemctl restart unifork`.
+- Данные: `/var/lib/unifork`.
+- Обновление: в интерфейсе UniFork или командой `update` в контейнере.
 
 ### 🐧 Linux с systemd
 
@@ -136,7 +150,7 @@ journalctl -u unifork
 
 ## ⚙️ Настройки
 
-UniFork читает настройки из переменных окружения: `unifork.env` для Docker, `/etc/unifork/unifork.env` для systemd.
+UniFork читает настройки из переменных окружения: `unifork.env` для Docker, `/etc/unifork/unifork.env` для systemd и Proxmox.
 
 | Переменная | По умолчанию | Назначение |
 | --- | --- | --- |

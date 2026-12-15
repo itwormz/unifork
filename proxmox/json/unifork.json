@@ -1,0 +1,45 @@
+{
+  "name": "UniFork",
+  "slug": "unifork",
+  "categories": [4],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 4188,
+  "documentation": "https://github.com/itwormz/unifork#readme",
+  "website": "https://github.com/itwormz/unifork",
+  "repository": "https://github.com/itwormz/unifork",
+  "architectures": ["amd64"],
+  "platforms": ["pve"],
+  "logo": "https://raw.githubusercontent.com/itwormz/unifork/main/assets/brand/unifork/favicon.svg",
+  "description": "UniFork manages UniFi policy-based routes per domain and client from a clear web interface and applies them through the UniFi API. It keeps the routes in sync when domain addresses change.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/unifork.sh",
+      "config_path": "/etc/unifork/unifork.env",
+      "resources": {
+        "cpu": 1,
+        "ram": 256,
+        "hdd": 2,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Open https://<IP>:4188/setup, accept the self-signed certificate, then connect your UniFi console and set the admin password.",
+      "type": "info"
+    },
+    {
+      "text": "Create the UniFi API key in UniFi Network → Settings → Control Plane → Integrations.",
+      "type": "info"
+    }
+  ]
+}
