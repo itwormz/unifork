@@ -7,6 +7,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- When the data directory is not writable, for example a Docker host folder that Docker created as root, UniFork stops at startup with the user it runs as and how to fix the folder, instead of "unable to open database file".
+
 ## [0.0.5] - 2026-12-14
 
 ### Added
