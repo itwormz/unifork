@@ -7,6 +7,14 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `SHA256SUMS` also lists the `unifork` executable of each architecture.
+
+### Changed
+
+- The Proxmox VE installer runs on the community-scripts engine, with the whiptail menus of the Proxmox VE Helper-Scripts and a new install command. Containers created by the old installer keep updating with `update`.
+
 ### Fixed
 
 - When the data directory is not writable, for example a Docker host folder that Docker created as root, UniFork stops at startup with the user it runs as and how to fix the folder, instead of "unable to open database file".

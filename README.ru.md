@@ -116,10 +116,12 @@ sudo chown -R 65532:65532 /srv/unifork
 В консоли узла Proxmox от root:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/itwormz/unifork/main/scripts/install-proxmox.sh)
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/itwormz/unifork/main/proxmox/ct/unifork.sh)"
 ```
 
-**Default** использует DHCP. В **Advanced** доступны мост, VLAN, статический IPv4, шлюз, DNS, хранилище, CPU, RAM, диск и автозапуск.
+Установщик работает на движке [community-scripts](https://community-scripts.org), меню те же, что в Proxmox VE Helper-Scripts. **Default** создаёт контейнер Debian 13 с DHCP. В **Advanced** можно задать хранилище, мост, VLAN, статический IPv4, DNS, CPU, RAM и размер диска.
+
+Движок один раз на каждом хосте Proxmox спрашивает, отправлять ли анонимную диагностику установки в community-scripts. Ответ хранится в `/usr/local/community-scripts/diagnostics`.
 
 После установки откройте `https://<IP-контейнера>:4188/setup`.
 

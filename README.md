@@ -117,10 +117,12 @@ Or create the folder as your own user and add `user: "<uid>:<gid>"` from `id -u`
 Run as root in the Proxmox node shell:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/itwormz/unifork/main/scripts/install-proxmox.sh)
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/itwormz/unifork/main/proxmox/ct/unifork.sh)"
 ```
 
-**Default** uses DHCP. **Advanced** lets you set the bridge, VLAN, static IPv4, gateway, DNS, storage, CPU, RAM, disk size, and start at boot.
+The installer uses the [community-scripts](https://community-scripts.org) engine, with the same menus as the Proxmox VE Helper-Scripts. **Default** creates a Debian 13 container with DHCP. **Advanced** lets you set the storage, bridge, VLAN, static IPv4, DNS, CPU, RAM and disk size.
+
+The engine asks once per Proxmox host whether to send anonymous install diagnostics to community-scripts. The answer is stored in `/usr/local/community-scripts/diagnostics`.
 
 After installation, open `https://<container-IP>:4188/setup`.
 
