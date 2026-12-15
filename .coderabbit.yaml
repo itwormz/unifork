@@ -48,7 +48,13 @@ reviews:
       mode: off
     title:
       mode: warning
-      requirements: "Use a Conventional Commits title, with an optional scope."
+      requirements: >-
+        Name the PR "<type>(<scope>): <change>" with an optional lowercase
+        scope and a type from feat, fix, docs, ci, build, test, refactor, perf,
+        chore or revert. A release PR from release/vX.Y.Z is named exactly
+        "release: vX.Y.Z"; "release" is this project's type for release PRs
+        only. PRs into main other than releases use docs, fix, build or ci.
+        See "Branches and names" in CONTRIBUTING.md.
     description:
       mode: off
     issue_assessment:
