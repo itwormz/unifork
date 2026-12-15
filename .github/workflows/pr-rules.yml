@@ -1,0 +1,70 @@
+name: PR rules
+
+on:
+  pull_request:
+    branches: [dev, main]
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-rules-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rules:
+    name: PR rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the title, branch and files
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+
+          types='feat|fix|docs|ci|build|test|refactor|perf|chore|revert'
+          if [[ $HEAD_REF =~ ^release/v((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]]; then
+            version=${BASH_REMATCH[1]}
+            [[ $BASE == main ]] || fail "release/v* branches go to main"
+            [[ $TITLE == "release: v$version" ]] || fail "Name this PR \"release: v$version\""
+            exit 0
+          fi
+          [[ $TITLE =~ ^($types)(\([a-z0-9-]+\))?!?:\ [^[:space:]] ]] ||
+            fail "Name this PR \"<type>(<scope>): <change>\" with a type from: ${types//|/, }"
+          [[ $BASE == dev ]] && exit 0
+
+          # Besides releases, main takes fixes to what users read or run from main
+          # (documentation, installer scripts) and to the build that makes releases.
+          main_types='^(docs|fix|build|ci)[(:!]'
+          [[ $TITLE =~ $main_types ]] ||
+            fail "PRs into main besides releases use docs, fix, build or ci"
+          blocked=()
+          while IFS= read -r file; do
+            case $file in
+              README.md | README.ru.md | docs/* | assets/* | AGENTS.md | CONTRIBUTING.md | \
+              SECURITY.md | CODE_OF_CONDUCT.md | .github/ISSUE_TEMPLATE/* | \
+              .github/pull_request_template.md | .github/FUNDING.yml) ;;
+              proxmox/* | scripts/*) ;;
+              .github/workflows/* | .github/dependabot.yml | xtask/* | packaging/* | Dockerfile | \
+              .dockerignore | compose.yaml | .env.example | .coderabbit.yaml | .gitignore) ;;
+              *) blocked+=("$file") ;;
+            esac
+          done < <(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+          if ((${#blocked[@]})); then
+            printf '::error::Application changes reach main only through a release: %s\n' "${blocked[@]}"
+            exit 1
+          fi
