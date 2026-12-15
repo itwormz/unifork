@@ -110,7 +110,7 @@ UniFork runs as uid 65532. If Docker creates the host folder, the folder belongs
 sudo chown -R 65532:65532 /srv/unifork
 ```
 
-Or create the folder as your own user and add `user: "<uid>:<gid>"` from `id -u` and `id -g` to the service.
+Or create the folder as your own user and add `user: "<uid>:<gid>"` from `id -u` and `id -g` to the service. In both cases, mount the folder instead of the volume: `- /srv/unifork:/var/lib/unifork`.
 
 ### 🖥️ Proxmox VE
 
