@@ -20,6 +20,18 @@ static SEMVER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$").unwrap());
 static SECTION_END: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^(?:## |\[[^\]\n]+\]: )").unwrap());
+static DIGEST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^sha256:[0-9a-f]{64}$").unwrap());
+
+/// The sections a version's notes may have, each at most once, in this order.
+const SECTIONS: [&str; 7] = [
+    "Added",
+    "Changed",
+    "Deprecated",
+    "Removed",
+    "Fixed",
+    "Security",
+    "Refactored",
+];
 
 fn version_parts(version: &str) -> Result<(u64, u64, u64), String> {
     let error = || format!("Expected a stable version (X.Y.Z), got {version:?}");
@@ -175,6 +187,31 @@ fn section(text: &str, label: &str) -> Result<Option<Section>, String> {
     }))
 }
 
+fn check_sections(label: &str, notes: &str) -> Result<(), String> {
+    let order = SECTIONS.join(", ");
+    let mut last = None;
+    for name in notes.lines().filter_map(|line| line.strip_prefix("### ")) {
+        let name = name.trim();
+        let index = SECTIONS.iter().position(|s| *s == name).ok_or_else(|| {
+            format!("Unknown changelog section \"{name}\" in {label}; use {order}")
+        })?;
+        if last.is_some_and(|last| index <= last) {
+            return Err(format!(
+                "Changelog sections in {label} go once each, in the order {order}"
+            ));
+        }
+        last = Some(index);
+    }
+    Ok(())
+}
+
+/// Check the sections of the notes waiting under `## [Unreleased]`.
+pub fn check(root: &Path) -> Result<(), String> {
+    let changelog = read(root, CHANGELOG)?;
+    let unreleased = section(&changelog, "Unreleased")?.ok_or("Missing ## [Unreleased]")?;
+    check_sections("Unreleased", &unreleased.notes)
+}
+
 pub fn prepare(root: &Path, version: &str, date: &str) -> Result<(), String> {
     let target = version_parts(version)?;
     let Metadata {
@@ -213,6 +250,7 @@ pub fn prepare(root: &Path, version: &str, date: &str) -> Result<(), String> {
     let unreleased = section(&changelog, "Unreleased")?
         .filter(|s| !s.notes.is_empty())
         .ok_or("Add release notes under ## [Unreleased]")?;
+    check_sections("Unreleased", &unreleased.notes)?;
     let mut changelog = format!(
         "{}## [Unreleased]\n\n{header}\n\n{}\n\n{}",
         &changelog[..unreleased.heading.start],
@@ -250,10 +288,49 @@ pub fn notes(root: &Path, version: &str) -> Result<String, String> {
     if current != version {
         return Err(format!("Expected tag v{current}, got v{version}"));
     }
-    section(&read(root, CHANGELOG)?, version)?
+    let notes = section(&read(root, CHANGELOG)?, version)?
         .map(|s| s.notes)
         .filter(|notes| !notes.is_empty())
-        .ok_or_else(|| format!("Missing changelog notes for {version}"))
+        .ok_or_else(|| format!("Missing changelog notes for {version}"))?;
+    check_sections(version, &notes)?;
+    Ok(notes)
+}
+
+/// The GitHub release text: the version's notes, then its images and files.
+pub fn body(root: &Path, version: &str, digest: &str, images: &[String]) -> Result<String, String> {
+    let notes = notes(root, version)?;
+    if !DIGEST.is_match(digest) {
+        return Err(format!(
+            "Expected an image index digest sha256:<64 hex>, got {digest:?}"
+        ));
+    }
+    if images.is_empty() {
+        return Err("Name at least one image repository".into());
+    }
+    let images: String = images
+        .iter()
+        .map(|image| format!("- `{image}:{version}`\n"))
+        .collect();
+    let archive = |arch: &str| format!("unifork-{version}-linux-{arch}.tar.gz");
+    let (x86, arm) = (archive("x86_64"), archive("aarch64"));
+    Ok(format!(
+        "{notes}
+
+## Container images
+
+{images}
+Image index: `{digest}`, for linux/amd64 and linux/arm64, with a GitHub build attestation. `latest` points to this release.
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `{x86}` | UniFork for Linux x86_64: systemd and Proxmox VE |
+| `{arm}` | UniFork for Linux ARM64: systemd and Proxmox VE |
+| `<archive>.sigstore.json` | GitHub attestation of the archive: `gh attestation verify <archive> --bundle <archive>.sigstore.json --repo itwormz/unifork` |
+| `SHA256SUMS` | SHA-256 of both archives and of the `unifork` executable inside each |
+"
+    ))
 }
 
 #[cfg(test)]
@@ -459,6 +536,97 @@ mod tests {
         assert!(
             error.contains(&format!("Duplicate changelog section for {cur}")),
             "{error}"
+        );
+    }
+
+    fn unreleased(f: &Fixture, notes: &str) {
+        f.write_changelog(&format!(
+            "# Changelog\n\n## [Unreleased]\n\n{notes}\n\n## [{0}]\n\n- Initial release.\n",
+            f.current
+        ));
+    }
+
+    #[test]
+    fn sections_follow_the_release_order() {
+        let f = Fixture::new();
+        unreleased(
+            &f,
+            "### Added\n\n- A.\n\n### Changed\n\n- C.\n\n### Deprecated\n\n- D.\n\n\
+             ### Removed\n\n- R.\n\n### Fixed\n\n- F.\n\n### Security\n\n- S.\n\n\
+             ### Refactored\n\n- X.",
+        );
+        check(&f.root).unwrap();
+        prepare(&f.root, &f.next(), DATE).unwrap();
+    }
+
+    #[test]
+    fn unknown_or_misordered_sections_are_refused_before_writing() {
+        for (notes, expected) in [
+            ("### New\n\n- A.", "Unknown changelog section \"New\""),
+            ("### Fixed\n\n- F.\n\n### Added\n\n- A.", "in the order"),
+            ("### Fixed\n\n- F.\n\n### Fixed\n\n- G.", "in the order"),
+        ] {
+            let f = Fixture::new();
+            unreleased(&f, notes);
+            let before = f.snapshot();
+            assert!(check(&f.root).unwrap_err().contains(expected), "{notes}");
+            let error = prepare(&f.root, &f.next(), DATE).unwrap_err();
+            assert!(error.contains(expected), "{notes}: {error}");
+            assert_eq!(f.snapshot(), before, "{notes}");
+        }
+    }
+
+    #[test]
+    fn released_notes_are_checked_too() {
+        let f = Fixture::new();
+        let cur = f.current.clone();
+        f.write_changelog(&format!(
+            "## [{cur}]\n\n### Security\n\n- S.\n\n### Added\n\n- A.\n"
+        ));
+        assert!(notes(&f.root, &cur).unwrap_err().contains("in the order"));
+    }
+
+    const DIGEST: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn body_adds_images_and_files_after_the_notes() {
+        let f = Fixture::new();
+        let next = f.next();
+        prepare(&f.root, &next, DATE).unwrap();
+        let images = [
+            "ghcr.io/itwormz/unifork".to_string(),
+            "docker.io/itwormz/unifork".to_string(),
+        ];
+        let body = body(&f.root, &next, DIGEST, &images).unwrap();
+        assert!(body.starts_with("### Fixed\n\n- A fix.\n\n## Container images\n\n"));
+        assert!(body.contains(&format!(
+            "- `ghcr.io/itwormz/unifork:{next}`\n- `docker.io/itwormz/unifork:{next}`\n"
+        )));
+        assert!(body.contains(&format!("Image index: `{DIGEST}`")));
+        assert!(body.contains("\n## Files\n"));
+        for file in [
+            format!("`unifork-{next}-linux-x86_64.tar.gz`"),
+            format!("`unifork-{next}-linux-aarch64.tar.gz`"),
+            "`SHA256SUMS`".to_string(),
+        ] {
+            assert!(body.contains(&file), "{file}");
+        }
+    }
+
+    #[test]
+    fn body_needs_a_digest_and_an_image() {
+        let f = Fixture::new();
+        let cur = f.current.clone();
+        let image = ["ghcr.io/itwormz/unifork".to_string()];
+        assert!(
+            body(&f.root, &cur, "sha256:abc", &image)
+                .unwrap_err()
+                .contains("digest")
+        );
+        assert!(
+            body(&f.root, &cur, DIGEST, &[])
+                .unwrap_err()
+                .contains("image")
         );
     }
 }

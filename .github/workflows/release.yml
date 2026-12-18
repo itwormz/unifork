@@ -215,7 +215,12 @@ jobs:
       - name: Render the release notes
         env:
           VERSION: ${{ needs.validate.outputs.version }}
-        run: cargo +stable xtask release notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
+          IMAGE: ${{ needs.image.outputs.image }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+          HUB: docker.io/${{ vars.DOCKERHUB_USERNAME }}/unifork
+        run: |
+          cargo +stable xtask release body "$VERSION" --digest "$DIGEST" \
+            --image "$IMAGE" --image "$HUB" > "$RUNNER_TEMP/release-notes.md"
       - name: Verify assets and publish
         env:
           GH_TOKEN: ${{ github.token }}

@@ -39,10 +39,12 @@ optional, for example `proxmox`, `docker`, `systemd`, `ui`, `updates` or
 |---|---|---|
 | `feat` | A new capability | Added or Changed |
 | `fix` | A bug fix | Fixed |
+| `fix` for security | A vulnerability fix or hardening | Security, with what to do before upgrading |
 | `docs` | README and `docs/` only | No |
 | `ci` | Workflows | No |
 | `build` | xtask, Dockerfile, `packaging/` | Only when release files change |
-| `test`, `refactor`, `perf` | No change in behavior | No, unless users notice |
+| `refactor` | Code reworked without a change in behavior | Refactored |
+| `test`, `perf` | Tests; speed without a change in behavior | No, unless users notice |
 | `chore(deps)` | Dependency updates, also from Dependabot | Only when users notice |
 
 Everything goes to `dev` first. `main` takes only these pull requests:
@@ -55,11 +57,34 @@ Everything goes to `dev` first. `main` takes only these pull requests:
   change to `dev` by merging `main` into `dev` afterwards.
 
 A changelog entry tells users what changed and what to do. Add it under
-`## [Unreleased]` in the pull request that makes the change, in the
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) sections Added,
-Changed, Deprecated, Removed, Fixed and Security. A release is tagged
-`vX.Y.Z` and titled `UniFork X.Y.Z`. Its notes and the release pull request
-body are that version's changelog section.
+`## [Unreleased]` in the pull request that makes the change. The sections
+follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), plus
+Refactored. Use only those you need, each once, in this order:
+
+| Section | What goes there |
+|---|---|
+| `### Added` | New capabilities |
+| `### Changed` | Behavior, requirements, installers or dependencies that users notice |
+| `### Deprecated` | What will go away, and what to use instead |
+| `### Removed` | What went away |
+| `### Fixed` | Bug fixes |
+| `### Security` | Security fixes and hardening, and what to do before upgrading |
+| `### Refactored` | Code reworked without a change in behavior |
+
+`cargo xtask release check` checks the headings and runs in CI. The release
+workflow refuses notes that break the order.
+
+A release is tagged `vX.Y.Z` and titled `UniFork X.Y.Z`. The release pull
+request body is that version's changelog section. The release text on GitHub
+is the same section followed by two generated parts, so nobody writes them by
+hand:
+
+- **Container images:** the GHCR and Docker Hub tags of the version and the
+  digest of the image index.
+- **Files:** what each attached file is for: the two archives, their
+  `.sigstore.json` attestations and `SHA256SUMS`.
+
+`cargo xtask release body` renders that text.
 
 ## Interface text and translations
 

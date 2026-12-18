@@ -45,6 +45,18 @@ enum Release {
     Prepare { version: String },
     /// Print the changelog notes for a released version.
     Notes { version: String },
+    /// Print the GitHub release text: the notes, the images and the files.
+    Body {
+        version: String,
+        /// Digest of the published image index
+        #[arg(long)]
+        digest: String,
+        /// Image repository the index is published to; repeat for each
+        #[arg(long = "image", required = true)]
+        images: Vec<String>,
+    },
+    /// Check the section headings under ## [Unreleased].
+    Check,
 }
 
 #[derive(Subcommand)]
@@ -122,6 +134,15 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("{}", release::notes(&root(), &version)?);
             Ok(())
         }
+        Command::Release(Release::Body {
+            version,
+            digest,
+            images,
+        }) => {
+            print!("{}", release::body(&root(), &version, &digest, &images)?);
+            Ok(())
+        }
+        Command::Release(Release::Check) => release::check(&root()),
     }
 }
 

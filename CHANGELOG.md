@@ -7,6 +7,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Each release on GitHub lists its Docker images with the image index digest, and what each attached file is for.
+
 ## [0.0.6] - 2026-12-15
 
 ### Added

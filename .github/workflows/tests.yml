@@ -103,8 +103,9 @@ jobs:
       - run: cargo +stable fmt --manifest-path xtask/Cargo.toml --check
       - run: cargo +stable clippy --locked --manifest-path xtask/Cargo.toml --all-targets -- -D warnings
       - run: cargo +stable test --locked --manifest-path xtask/Cargo.toml
-      - name: Check release notes for the current version
+      - name: Check the changelog sections and the current release notes
         run: |
+          cargo +stable xtask release check
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           cargo +stable xtask release notes "$version" > /dev/null
       - name: Package a sample archive
