@@ -35,6 +35,13 @@ reviews:
       instructions: |
         Look for broken routing workflows, lost drafts, and translation keys
         or placeholders missing from either locale.
+    - path: "CHANGELOG.md"
+      instructions: |
+        Entries go under ## [Unreleased] in the sections Added, Changed,
+        Deprecated, Removed, Fixed, Security and Refactored, each at most
+        once and in that order. Flag an entry in the wrong section, for
+        example a pure refactor under Changed or a security fix under Fixed,
+        and entries that do not tell users what changed or what to do.
     - path: "tests/**"
       instructions: |
         Focus on deterministic offline tests and synthetic fixtures.
