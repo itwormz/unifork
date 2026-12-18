@@ -20,6 +20,13 @@ static SEMVER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$").unwrap());
 static SECTION_END: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^(?:## |\[[^\]\n]+\]: )").unwrap());
+/// A level-3 ATX heading: up to three spaces of indent, optional closing hashes.
+static HEADING: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^ {0,3}###[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$").unwrap());
+static FENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^ {0,3}(`{3,}|~{3,})").unwrap());
+static IMAGE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^[a-z0-9.-]+(?::[0-9]+)?(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)+$").unwrap()
+});
 static DIGEST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^sha256:[0-9a-f]{64}$").unwrap());
 
 /// The sections a version's notes may have, each at most once, in this order.
@@ -190,8 +197,32 @@ fn section(text: &str, label: &str) -> Result<Option<Section>, String> {
 fn check_sections(label: &str, notes: &str) -> Result<(), String> {
     let order = SECTIONS.join(", ");
     let mut last = None;
-    for name in notes.lines().filter_map(|line| line.strip_prefix("### ")) {
-        let name = name.trim();
+    // Headings inside a fenced example are not sections.
+    let mut fence: Option<(char, usize)> = None;
+    for line in notes.lines().map(|line| line.trim_end_matches('\r')) {
+        if let Some(caps) = FENCE.captures(line) {
+            let mark = &caps[1];
+            let kind = (mark.as_bytes()[0] as char, mark.len());
+            match fence {
+                None => fence = Some(kind),
+                Some((open, len))
+                    if kind.0 == open
+                        && kind.1 >= len
+                        && line[caps.get(1).unwrap().end()..].trim().is_empty() =>
+                {
+                    fence = None
+                }
+                Some(_) => {}
+            }
+            continue;
+        }
+        if fence.is_some() {
+            continue;
+        }
+        let Some(caps) = HEADING.captures(line) else {
+            continue;
+        };
+        let name = &caps[1];
         let index = SECTIONS.iter().position(|s| *s == name).ok_or_else(|| {
             format!("Unknown changelog section \"{name}\" in {label}; use {order}")
         })?;
@@ -228,6 +259,7 @@ pub fn prepare(root: &Path, version: &str, date: &str) -> Result<(), String> {
     let changelog = read(root, CHANGELOG)?;
     let header = format!("## [{version}] - {date}");
     if let Some(released) = section(&changelog, version)? {
+        check_sections(version, &released.notes)?;
         let unreleased_notes = section(&changelog, "Unreleased")?.map(|s| s.notes);
         if version != current
             || released.notes.is_empty()
@@ -306,6 +338,11 @@ pub fn body(root: &Path, version: &str, digest: &str, images: &[String]) -> Resu
     }
     if images.is_empty() {
         return Err("Name at least one image repository".into());
+    }
+    if let Some(image) = images.iter().find(|image| !IMAGE.is_match(image)) {
+        return Err(format!(
+            "Expected an image repository such as ghcr.io/owner/name, got {image:?}"
+        ));
     }
     let images: String = images
         .iter()
@@ -586,6 +623,49 @@ mod tests {
         assert!(notes(&f.root, &cur).unwrap_err().contains("in the order"));
     }
 
+    #[test]
+    fn fenced_examples_are_not_sections() {
+        let f = Fixture::new();
+        unreleased(
+            &f,
+            "### Fixed\n\n- Headings like this now render:\n\n  ```md\n  ### Example\n  ```\n\n\
+             ~~~\n### Added\n~~~\n\n### Security\n\n- S.",
+        );
+        check(&f.root).unwrap();
+    }
+
+    #[test]
+    fn indented_and_tab_headings_are_sections() {
+        for notes in [
+            "### Fixed\n\n- F.\n\n   ### Added\n\n- A.",
+            "### Fixed\n\n- F.\n\n###\tAdded\n\n- A.",
+            "### Fixed\n\n- F.\n\n### Added ###\n\n- A.",
+        ] {
+            let f = Fixture::new();
+            unreleased(&f, notes);
+            assert!(
+                check(&f.root).unwrap_err().contains("in the order"),
+                "{notes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn undated_current_notes_are_checked_before_dating() {
+        let f = Fixture::new();
+        let cur = f.current.clone();
+        f.write_changelog(&format!(
+            "# Changelog\n\n## [{cur}]\n\n### Security\n\n- S.\n\n### Added\n\n- A.\n"
+        ));
+        let before = f.snapshot();
+        assert!(
+            prepare(&f.root, &cur, DATE)
+                .unwrap_err()
+                .contains("in the order")
+        );
+        assert_eq!(f.snapshot(), before);
+    }
+
     const DIGEST: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     #[test]
@@ -622,6 +702,11 @@ mod tests {
             body(&f.root, &cur, "sha256:abc", &image)
                 .unwrap_err()
                 .contains("digest")
+        );
+        assert!(
+            body(&f.root, &cur, DIGEST, &["docker.io//unifork".to_string()])
+                .unwrap_err()
+                .contains("docker.io//unifork")
         );
         assert!(
             body(&f.root, &cur, DIGEST, &[])
