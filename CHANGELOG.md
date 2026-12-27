@@ -12,7 +12,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - Each release on GitHub lists its Docker images with the image index digest, and what each attached file is for.
-- Updates installed from the interface are unpacked with tar 0.4.47, which refuses more kinds of malformed archives. UniFork already checks the GitHub attestation of an update before unpacking it.
+
+### Security
+
+- Updates installed from the interface are unpacked with tar 0.4.47, which refuses more kinds of malformed archives. UniFork already checks the GitHub attestation of an update before unpacking it, so there is nothing to do before upgrading.
 
 ## [0.0.6] - 2026-12-15
 
