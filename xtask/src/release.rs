@@ -18,6 +18,9 @@ const NO_VERSION_LINE: &str = "Could not locate the UniFork version line in the 
 
 static SEMVER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$").unwrap());
+/// The next version heading ends a section even inside a fence: a fence left
+/// open must not reach into the versions below.
+static VERSION_HEADING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^## \[").unwrap());
 static SECTION_END: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?:## |\[[^\]\n]+\]: )").unwrap());
 /// A level-3 ATX heading: up to three spaces of indent, optional closing hashes.
@@ -183,12 +186,16 @@ fn section(text: &str, label: &str) -> Result<Option<Section>, String> {
     if matches.next().is_some() {
         return Err(format!("Duplicate changelog section for {label}"));
     }
-    // Link definitions remain at the bottom of the changelog.
-    let end = prose_lines(&text[found.end()..])
-        .ok_or_else(|| format!("Unclosed code fence in the changelog after ## [{label}]"))?
-        .into_iter()
-        .find(|(_, line)| SECTION_END.is_match(line))
-        .map_or(text.len(), |(at, _)| found.end() + at);
+    // Link definitions remain at the bottom of the changelog. The scan stops
+    // at this section's end, so a broken fence further down does not matter.
+    let rest = &text[found.end()..];
+    let next = VERSION_HEADING.find(rest).map_or(rest.len(), |m| m.start());
+    let mut lines = Prose::new(&rest[..next]);
+    let end = match lines.find(|(_, line)| SECTION_END.is_match(line)) {
+        Some((at, _)) => found.end() + at,
+        None if lines.in_fence() => return Err(format!("Unclosed code fence in ## [{label}]")),
+        None => found.end() + next,
+    };
     Ok(Some(Section {
         heading: found.range(),
         end,
@@ -196,42 +203,65 @@ fn section(text: &str, label: &str) -> Result<Option<Section>, String> {
     }))
 }
 
-/// The lines of `text` outside fenced code, each with its byte offset and
-/// without its line ending. A heading in a fenced example is not a heading.
-/// `None` when a fence is left open: everything after it would be code.
-fn prose_lines(text: &str) -> Option<Vec<(usize, &str)>> {
-    let mut fence: Option<(char, usize)> = None;
-    let mut offset = 0;
-    let mut lines = Vec::new();
-    for raw in text.split_inclusive('\n') {
-        let start = offset;
-        offset += raw.len();
-        let line = raw.trim_end_matches(['\n', '\r']);
-        let Some(mark) = FENCE.captures(line).map(|caps| caps.get(1).unwrap()) else {
-            if fence.is_none() {
-                lines.push((start, line));
-            }
-            continue;
-        };
-        let kind = (mark.as_str().as_bytes()[0] as char, mark.len());
-        match fence {
-            None => fence = Some(kind),
-            Some((open, len))
-                if kind.0 == open && kind.1 >= len && line[mark.end()..].trim().is_empty() =>
-            {
-                fence = None
-            }
-            Some(_) => {}
+/// The lines of a changelog outside fenced code, each with its byte offset
+/// and without its line ending. A heading in a fenced example is not a heading.
+struct Prose<'a> {
+    rest: std::str::SplitInclusive<'a, char>,
+    offset: usize,
+    fence: Option<(char, usize)>,
+}
+
+impl<'a> Prose<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            rest: text.split_inclusive('\n'),
+            offset: 0,
+            fence: None,
         }
     }
-    fence.is_none().then_some(lines)
+
+    /// Whether a fence opened in the lines read so far is still open.
+    fn in_fence(&self) -> bool {
+        self.fence.is_some()
+    }
+}
+
+impl<'a> Iterator for Prose<'a> {
+    type Item = (usize, &'a str);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        for raw in self.rest.by_ref() {
+            let start = self.offset;
+            self.offset += raw.len();
+            let line = raw.trim_end_matches(['\n', '\r']);
+            let Some(mark) = FENCE.captures(line).map(|caps| caps.get(1).unwrap()) else {
+                if self.fence.is_none() {
+                    return Some((start, line));
+                }
+                continue;
+            };
+            let kind = (mark.as_str().as_bytes()[0] as char, mark.len());
+            let after = &line[mark.end()..];
+            match self.fence {
+                // CommonMark: a backtick fence's info string has no backticks,
+                // so this line is inline code.
+                None if kind.0 == '`' && after.contains('`') => return Some((start, line)),
+                None => self.fence = Some(kind),
+                Some((open, len)) if kind.0 == open && kind.1 >= len && after.trim().is_empty() => {
+                    self.fence = None
+                }
+                Some(_) => {}
+            }
+        }
+        None
+    }
 }
 
 fn check_sections(label: &str, notes: &str) -> Result<(), String> {
     let order = SECTIONS.join(", ");
     let mut last = None;
-    let lines = prose_lines(notes).ok_or_else(|| format!("Unclosed code fence in {label}"))?;
-    for (_, line) in lines {
+    let mut lines = Prose::new(notes);
+    for (_, line) in lines.by_ref() {
         let Some(caps) = HEADING.captures(line) else {
             continue;
         };
@@ -245,6 +275,9 @@ fn check_sections(label: &str, notes: &str) -> Result<(), String> {
             ));
         }
         last = Some(index);
+    }
+    if lines.in_fence() {
+        return Err(format!("Unclosed code fence in {label}"));
     }
     Ok(())
 }
@@ -661,6 +694,37 @@ mod tests {
                     [0.0.1]: https://example.com\n";
         let err = section(text, "Unreleased").err().unwrap();
         assert!(err.contains("Unclosed code fence"), "{err}");
+        let err = check_sections("Unreleased", "```\n### Bogus\n").unwrap_err();
+        assert!(err.contains("Unclosed code fence"), "{err}");
+    }
+
+    #[test]
+    fn a_fence_in_an_older_version_does_not_close_an_unclosed_one() {
+        let text = "## [Unreleased]\n\n### Fixed\n\n```\n- F.\n\n## [0.0.1] - 2026-01-01\n\n\
+                    ### Fixed\n\n```sh\nold\n```\n";
+        let err = section(text, "Unreleased").err().unwrap();
+        assert!(
+            err.contains("Unclosed code fence in ## [Unreleased]"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn an_unclosed_fence_in_an_older_version_leaves_newer_notes_alone() {
+        let text = "## [0.0.2] - 2026-01-02\n\n### Fixed\n\n- Current.\n\n## [0.0.1] - 2026-01-01\n\n```sh\nold\n";
+        let notes = section(text, "0.0.2").unwrap().unwrap().notes;
+        assert_eq!(notes, "### Fixed\n\n- Current.");
+    }
+
+    #[test]
+    fn a_backtick_line_with_backticks_after_the_mark_is_inline_code() {
+        let text = "## [Unreleased]\n\n### Fixed\n\n```example```\n\n### Security\n\n- S.\n\n## [0.0.1] - 2026-01-01\n";
+        let notes = section(text, "Unreleased").unwrap().unwrap().notes;
+        assert!(notes.ends_with("- S."), "{notes:?}");
+        // Seen as prose, the heading after it is still checked.
+        check_sections("Unreleased", "```example```\n\n### Bogus\n").unwrap_err();
+        // A tilde fence may carry backticks in its info string.
+        check_sections("Unreleased", "~~~ `info`\n### Bogus\n~~~\n").unwrap();
     }
 
     #[test]
