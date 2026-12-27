@@ -10,6 +10,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - Each release on GitHub lists its Docker images with the image index digest, and what each attached file is for.
+- Dependencies are updated, among them tar 0.4.47, which unpacks updates installed from the interface, Svelte 5.61 and Vite 8.4.
 
 ## [0.0.6] - 2026-12-15
 
