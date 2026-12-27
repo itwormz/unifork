@@ -635,6 +635,20 @@ mod tests {
     }
 
     #[test]
+    fn a_fence_closes_only_on_its_own_mark() {
+        // The inner line has another character, is shorter, or carries text,
+        // so it leaves the example open; the real closing line ends it.
+        for (open, inner) in [("```", "~~~"), ("````", "```"), ("```", "``` md")] {
+            let notes =
+                format!("### Fixed\n\n- F.\n\n{open}\n{inner}\n### Example\n{open}\n\n### Bogus\n");
+            let f = Fixture::new();
+            unreleased(&f, &notes);
+            let err = check(&f.root).unwrap_err();
+            assert!(err.contains("\"Bogus\""), "{notes:?}: {err}");
+        }
+    }
+
+    #[test]
     fn indented_and_tab_headings_are_sections() {
         for notes in [
             "### Fixed\n\n- F.\n\n   ### Added\n\n- A.",
