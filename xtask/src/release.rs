@@ -18,8 +18,36 @@ const NO_VERSION_LINE: &str = "Could not locate the UniFork version line in the 
 
 static SEMVER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$").unwrap());
+/// The next version heading ends a section even inside a fence: a fence left
+/// open must not reach into the versions below. An example such as
+/// `## [Example]` is not a version.
+static VERSION_HEADING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?m)^## \[(?:Unreleased|(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))\]",
+    )
+    .unwrap()
+});
 static SECTION_END: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^(?:## |\[[^\]\n]+\]: )").unwrap());
+    LazyLock::new(|| Regex::new(r"^(?:## |\[[^\]\n]+\]: )").unwrap());
+/// A level-3 ATX heading: up to three spaces of indent, optional closing hashes.
+static HEADING: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^ {0,3}###[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$").unwrap());
+static FENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^ {0,3}(`{3,}|~{3,})").unwrap());
+static IMAGE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^[a-z0-9.-]+(?::[0-9]+)?(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)+$").unwrap()
+});
+static DIGEST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^sha256:[0-9a-f]{64}$").unwrap());
+
+/// The sections a version's notes may have, each at most once, in this order.
+const SECTIONS: [&str; 7] = [
+    "Added",
+    "Changed",
+    "Deprecated",
+    "Removed",
+    "Fixed",
+    "Security",
+    "Refactored",
+];
 
 fn version_parts(version: &str) -> Result<(u64, u64, u64), String> {
     let error = || format!("Expected a stable version (X.Y.Z), got {version:?}");
@@ -164,15 +192,107 @@ fn section(text: &str, label: &str) -> Result<Option<Section>, String> {
     if matches.next().is_some() {
         return Err(format!("Duplicate changelog section for {label}"));
     }
-    // Link definitions remain at the bottom of the changelog.
-    let end = SECTION_END
-        .find(&text[found.end()..])
-        .map_or(text.len(), |m| found.end() + m.start());
+    // Link definitions remain at the bottom of the changelog. The scan stops
+    // at this section's end, so a broken fence further down does not matter.
+    let rest = &text[found.end()..];
+    let next = VERSION_HEADING.find(rest).map_or(rest.len(), |m| m.start());
+    let mut lines = Prose::new(&rest[..next]);
+    let end = match lines.find(|(_, line)| SECTION_END.is_match(line)) {
+        Some((at, _)) => found.end() + at,
+        None if lines.in_fence() => return Err(format!("Unclosed code fence in ## [{label}]")),
+        None => found.end() + next,
+    };
     Ok(Some(Section {
         heading: found.range(),
         end,
         notes: text[found.end()..end].trim().to_string(),
     }))
+}
+
+/// The lines of a changelog outside fenced code, each with its byte offset
+/// and without its line ending. A heading in a fenced example is not a heading.
+struct Prose<'a> {
+    rest: std::str::SplitInclusive<'a, char>,
+    offset: usize,
+    fence: Option<(char, usize)>,
+}
+
+impl<'a> Prose<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            rest: text.split_inclusive('\n'),
+            offset: 0,
+            fence: None,
+        }
+    }
+
+    /// Whether a fence opened in the lines read so far is still open.
+    fn in_fence(&self) -> bool {
+        self.fence.is_some()
+    }
+}
+
+impl<'a> Iterator for Prose<'a> {
+    type Item = (usize, &'a str);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        for raw in self.rest.by_ref() {
+            let start = self.offset;
+            self.offset += raw.len();
+            let line = raw.trim_end_matches(['\n', '\r']);
+            let Some(mark) = FENCE.captures(line).map(|caps| caps.get(1).unwrap()) else {
+                if self.fence.is_none() {
+                    return Some((start, line));
+                }
+                continue;
+            };
+            let kind = (mark.as_str().as_bytes()[0] as char, mark.len());
+            let after = &line[mark.end()..];
+            match self.fence {
+                // CommonMark: a backtick fence's info string has no backticks,
+                // so this line is inline code.
+                None if kind.0 == '`' && after.contains('`') => return Some((start, line)),
+                None => self.fence = Some(kind),
+                Some((open, len)) if kind.0 == open && kind.1 >= len && after.trim().is_empty() => {
+                    self.fence = None
+                }
+                Some(_) => {}
+            }
+        }
+        None
+    }
+}
+
+fn check_sections(label: &str, notes: &str) -> Result<(), String> {
+    let order = SECTIONS.join(", ");
+    let mut last = None;
+    let mut lines = Prose::new(notes);
+    for (_, line) in lines.by_ref() {
+        let Some(caps) = HEADING.captures(line) else {
+            continue;
+        };
+        let name = &caps[1];
+        let index = SECTIONS.iter().position(|s| *s == name).ok_or_else(|| {
+            format!("Unknown changelog section \"{name}\" in {label}; use {order}")
+        })?;
+        if last.is_some_and(|last| index <= last) {
+            return Err(format!(
+                "Changelog sections in {label} go once each, in the order {order}"
+            ));
+        }
+        last = Some(index);
+    }
+    if lines.in_fence() {
+        return Err(format!("Unclosed code fence in {label}"));
+    }
+    Ok(())
+}
+
+/// Check the sections of the notes waiting under `## [Unreleased]`.
+pub fn check(root: &Path) -> Result<(), String> {
+    let changelog = read(root, CHANGELOG)?;
+    let unreleased = section(&changelog, "Unreleased")?.ok_or("Missing ## [Unreleased]")?;
+    check_sections("Unreleased", &unreleased.notes)
 }
 
 pub fn prepare(root: &Path, version: &str, date: &str) -> Result<(), String> {
@@ -191,6 +311,7 @@ pub fn prepare(root: &Path, version: &str, date: &str) -> Result<(), String> {
     let changelog = read(root, CHANGELOG)?;
     let header = format!("## [{version}] - {date}");
     if let Some(released) = section(&changelog, version)? {
+        check_sections(version, &released.notes)?;
         let unreleased_notes = section(&changelog, "Unreleased")?.map(|s| s.notes);
         if version != current
             || released.notes.is_empty()
@@ -213,6 +334,7 @@ pub fn prepare(root: &Path, version: &str, date: &str) -> Result<(), String> {
     let unreleased = section(&changelog, "Unreleased")?
         .filter(|s| !s.notes.is_empty())
         .ok_or("Add release notes under ## [Unreleased]")?;
+    check_sections("Unreleased", &unreleased.notes)?;
     let mut changelog = format!(
         "{}## [Unreleased]\n\n{header}\n\n{}\n\n{}",
         &changelog[..unreleased.heading.start],
@@ -250,10 +372,54 @@ pub fn notes(root: &Path, version: &str) -> Result<String, String> {
     if current != version {
         return Err(format!("Expected tag v{current}, got v{version}"));
     }
-    section(&read(root, CHANGELOG)?, version)?
+    let notes = section(&read(root, CHANGELOG)?, version)?
         .map(|s| s.notes)
         .filter(|notes| !notes.is_empty())
-        .ok_or_else(|| format!("Missing changelog notes for {version}"))
+        .ok_or_else(|| format!("Missing changelog notes for {version}"))?;
+    check_sections(version, &notes)?;
+    Ok(notes)
+}
+
+/// The GitHub release text: the version's notes, then its images and files.
+pub fn body(root: &Path, version: &str, digest: &str, images: &[String]) -> Result<String, String> {
+    let notes = notes(root, version)?;
+    if !DIGEST.is_match(digest) {
+        return Err(format!(
+            "Expected an image index digest sha256:<64 hex>, got {digest:?}"
+        ));
+    }
+    if images.is_empty() {
+        return Err("Name at least one image repository".into());
+    }
+    if let Some(image) = images.iter().find(|image| !IMAGE.is_match(image)) {
+        return Err(format!(
+            "Expected an image repository such as ghcr.io/owner/name, got {image:?}"
+        ));
+    }
+    let images: String = images
+        .iter()
+        .map(|image| format!("- `{image}:{version}`\n"))
+        .collect();
+    let archive = |arch: &str| format!("unifork-{version}-linux-{arch}.tar.gz");
+    let (x86, arm) = (archive("x86_64"), archive("aarch64"));
+    Ok(format!(
+        "{notes}
+
+## Container images
+
+{images}
+Image index: `{digest}`, for linux/amd64 and linux/arm64, with a GitHub build attestation. `latest` points to this release.
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `{x86}` | UniFork for Linux x86_64: systemd and Proxmox VE |
+| `{arm}` | UniFork for Linux ARM64: systemd and Proxmox VE |
+| `<archive>.sigstore.json` | GitHub attestation of the archive: `gh attestation verify <archive> --bundle <archive>.sigstore.json --repo itwormz/unifork --signer-workflow itwormz/unifork/.github/workflows/release.yml --source-ref refs/tags/v{version}` |
+| `SHA256SUMS` | SHA-256 of both archives and of the `unifork` executable inside each |
+"
+    ))
 }
 
 #[cfg(test)]
@@ -459,6 +625,217 @@ mod tests {
         assert!(
             error.contains(&format!("Duplicate changelog section for {cur}")),
             "{error}"
+        );
+    }
+
+    fn unreleased(f: &Fixture, notes: &str) {
+        f.write_changelog(&format!(
+            "# Changelog\n\n## [Unreleased]\n\n{notes}\n\n## [{0}]\n\n- Initial release.\n",
+            f.current
+        ));
+    }
+
+    #[test]
+    fn sections_follow_the_release_order() {
+        let f = Fixture::new();
+        unreleased(
+            &f,
+            "### Added\n\n- A.\n\n### Changed\n\n- C.\n\n### Deprecated\n\n- D.\n\n\
+             ### Removed\n\n- R.\n\n### Fixed\n\n- F.\n\n### Security\n\n- S.\n\n\
+             ### Refactored\n\n- X.",
+        );
+        check(&f.root).unwrap();
+        prepare(&f.root, &f.next(), DATE).unwrap();
+    }
+
+    #[test]
+    fn unknown_or_misordered_sections_are_refused_before_writing() {
+        for (notes, expected) in [
+            ("### New\n\n- A.", "Unknown changelog section \"New\""),
+            ("### Fixed\n\n- F.\n\n### Added\n\n- A.", "in the order"),
+            ("### Fixed\n\n- F.\n\n### Fixed\n\n- G.", "in the order"),
+        ] {
+            let f = Fixture::new();
+            unreleased(&f, notes);
+            let before = f.snapshot();
+            assert!(check(&f.root).unwrap_err().contains(expected), "{notes}");
+            let error = prepare(&f.root, &f.next(), DATE).unwrap_err();
+            assert!(error.contains(expected), "{notes}: {error}");
+            assert_eq!(f.snapshot(), before, "{notes}");
+        }
+    }
+
+    #[test]
+    fn released_notes_are_checked_too() {
+        let f = Fixture::new();
+        let cur = f.current.clone();
+        f.write_changelog(&format!(
+            "## [{cur}]\n\n### Security\n\n- S.\n\n### Added\n\n- A.\n"
+        ));
+        assert!(notes(&f.root, &cur).unwrap_err().contains("in the order"));
+    }
+
+    #[test]
+    fn fenced_examples_are_not_sections() {
+        let f = Fixture::new();
+        unreleased(
+            &f,
+            "### Fixed\n\n- Headings like this now render:\n\n  ```md\n  ### Example\n  ```\n\n\
+             ~~~\n### Added\n~~~\n\n### Security\n\n- S.",
+        );
+        check(&f.root).unwrap();
+    }
+
+    #[test]
+    fn a_fenced_version_heading_does_not_end_the_notes() {
+        let text = "## [Unreleased]\n\n### Fixed\n\n- Example:\n\n```md\n## Example\n[x]: y\n```\n\n\
+                    - After.\n\n## [0.0.1] - 2026-01-01\n\n- Old.\n";
+        let notes = section(text, "Unreleased").unwrap().unwrap().notes;
+        assert!(notes.ends_with("- After."), "{notes:?}");
+    }
+
+    #[test]
+    fn an_unclosed_fence_is_refused() {
+        let text = "## [Unreleased]\n\n### Fixed\n\n```md\n- F.\n\n## [0.0.1] - 2026-01-01\n\n- Old.\n\n\
+                    [0.0.1]: https://example.com\n";
+        let err = section(text, "Unreleased").err().unwrap();
+        assert!(err.contains("Unclosed code fence"), "{err}");
+        let err = check_sections("Unreleased", "```\n### Bogus\n").unwrap_err();
+        assert!(err.contains("Unclosed code fence"), "{err}");
+    }
+
+    #[test]
+    fn a_fenced_link_style_heading_stays_in_the_example() {
+        let text = "## [Unreleased]\n\n### Fixed\n\n```md\n## [Example]\n```\n\n- After.\n\n## [0.0.1] - 2026-01-01\n";
+        let notes = section(text, "Unreleased").unwrap().unwrap().notes;
+        assert!(notes.ends_with("- After."), "{notes:?}");
+    }
+
+    #[test]
+    fn a_fence_in_an_older_version_does_not_close_an_unclosed_one() {
+        let text = "## [Unreleased]\n\n### Fixed\n\n```\n- F.\n\n## [0.0.1] - 2026-01-01\n\n\
+                    ### Fixed\n\n```sh\nold\n```\n";
+        let err = section(text, "Unreleased").err().unwrap();
+        assert!(
+            err.contains("Unclosed code fence in ## [Unreleased]"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn an_unclosed_fence_in_an_older_version_leaves_newer_notes_alone() {
+        let text = "## [0.0.2] - 2026-01-02\n\n### Fixed\n\n- Current.\n\n## [0.0.1] - 2026-01-01\n\n```sh\nold\n";
+        let notes = section(text, "0.0.2").unwrap().unwrap().notes;
+        assert_eq!(notes, "### Fixed\n\n- Current.");
+    }
+
+    #[test]
+    fn a_backtick_line_with_backticks_after_the_mark_is_inline_code() {
+        let text = "## [Unreleased]\n\n### Fixed\n\n```example```\n\n### Security\n\n- S.\n\n## [0.0.1] - 2026-01-01\n";
+        let notes = section(text, "Unreleased").unwrap().unwrap().notes;
+        assert!(notes.ends_with("- S."), "{notes:?}");
+        // Seen as prose, the heading after it is still checked.
+        check_sections("Unreleased", "```example```\n\n### Bogus\n").unwrap_err();
+        // A tilde fence may carry backticks in its info string.
+        check_sections("Unreleased", "~~~ `info`\n### Bogus\n~~~\n").unwrap();
+    }
+
+    #[test]
+    fn a_fence_closes_only_on_its_own_mark() {
+        // The inner line has another character, is shorter, or carries text,
+        // so it leaves the example open; the real closing line ends it.
+        for (open, inner) in [("```", "~~~"), ("````", "```"), ("```", "``` md")] {
+            let notes =
+                format!("### Fixed\n\n- F.\n\n{open}\n{inner}\n### Example\n{open}\n\n### Bogus\n");
+            let f = Fixture::new();
+            unreleased(&f, &notes);
+            let err = check(&f.root).unwrap_err();
+            assert!(err.contains("\"Bogus\""), "{notes:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn indented_and_tab_headings_are_sections() {
+        for notes in [
+            "### Fixed\n\n- F.\n\n   ### Added\n\n- A.",
+            "### Fixed\n\n- F.\n\n###\tAdded\n\n- A.",
+            "### Fixed\n\n- F.\n\n### Added ###\n\n- A.",
+        ] {
+            let f = Fixture::new();
+            unreleased(&f, notes);
+            assert!(
+                check(&f.root).unwrap_err().contains("in the order"),
+                "{notes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn undated_current_notes_are_checked_before_dating() {
+        let f = Fixture::new();
+        let cur = f.current.clone();
+        f.write_changelog(&format!(
+            "# Changelog\n\n## [{cur}]\n\n### Security\n\n- S.\n\n### Added\n\n- A.\n"
+        ));
+        let before = f.snapshot();
+        assert!(
+            prepare(&f.root, &cur, DATE)
+                .unwrap_err()
+                .contains("in the order")
+        );
+        assert_eq!(f.snapshot(), before);
+    }
+
+    const DIGEST: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn body_adds_images_and_files_after_the_notes() {
+        let f = Fixture::new();
+        let next = f.next();
+        prepare(&f.root, &next, DATE).unwrap();
+        let images = [
+            "ghcr.io/itwormz/unifork".to_string(),
+            "docker.io/itwormz/unifork".to_string(),
+        ];
+        let body = body(&f.root, &next, DIGEST, &images).unwrap();
+        assert!(body.starts_with("### Fixed\n\n- A fix.\n\n## Container images\n\n"));
+        assert!(body.contains(&format!(
+            "- `ghcr.io/itwormz/unifork:{next}`\n- `docker.io/itwormz/unifork:{next}`\n"
+        )));
+        assert!(body.contains(&format!("Image index: `{DIGEST}`")));
+        assert!(body.contains("\n## Files\n"));
+        for file in [
+            format!("`unifork-{next}-linux-x86_64.tar.gz`"),
+            format!("`unifork-{next}-linux-aarch64.tar.gz`"),
+            "`SHA256SUMS`".to_string(),
+        ] {
+            assert!(body.contains(&file), "{file}");
+        }
+        // The suggested check pins the workflow and the tag that built the archive.
+        assert!(body.contains(&format!(
+            "--signer-workflow itwormz/unifork/.github/workflows/release.yml --source-ref refs/tags/v{next}`"
+        )));
+    }
+
+    #[test]
+    fn body_needs_a_digest_and_an_image() {
+        let f = Fixture::new();
+        let cur = f.current.clone();
+        let image = ["ghcr.io/itwormz/unifork".to_string()];
+        assert!(
+            body(&f.root, &cur, "sha256:abc", &image)
+                .unwrap_err()
+                .contains("digest")
+        );
+        assert!(
+            body(&f.root, &cur, DIGEST, &["docker.io//unifork".to_string()])
+                .unwrap_err()
+                .contains("docker.io//unifork")
+        );
+        assert!(
+            body(&f.root, &cur, DIGEST, &[])
+                .unwrap_err()
+                .contains("image")
         );
     }
 }
