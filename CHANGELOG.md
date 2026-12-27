@@ -10,7 +10,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - Each release on GitHub lists its Docker images with the image index digest, and what each attached file is for.
-- Dependencies are updated, among them tar 0.4.47, which unpacks updates installed from the interface, Svelte 5.61 and Vite 8.4.
+- Updates installed from the interface are unpacked with tar 0.4.47, which refuses more kinds of malformed archives. UniFork already checks the GitHub attestation of an update before unpacking it.
 
 ## [0.0.6] - 2026-12-15
 

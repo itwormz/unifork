@@ -19,7 +19,7 @@ const NO_VERSION_LINE: &str = "Could not locate the UniFork version line in the 
 static SEMVER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$").unwrap());
 static SECTION_END: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^(?:## |\[[^\]\n]+\]: )").unwrap());
+    LazyLock::new(|| Regex::new(r"^(?:## |\[[^\]\n]+\]: )").unwrap());
 /// A level-3 ATX heading: up to three spaces of indent, optional closing hashes.
 static HEADING: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^ {0,3}###[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$").unwrap());
@@ -184,9 +184,11 @@ fn section(text: &str, label: &str) -> Result<Option<Section>, String> {
         return Err(format!("Duplicate changelog section for {label}"));
     }
     // Link definitions remain at the bottom of the changelog.
-    let end = SECTION_END
-        .find(&text[found.end()..])
-        .map_or(text.len(), |m| found.end() + m.start());
+    let end = prose_lines(&text[found.end()..])
+        .ok_or_else(|| format!("Unclosed code fence in the changelog after ## [{label}]"))?
+        .into_iter()
+        .find(|(_, line)| SECTION_END.is_match(line))
+        .map_or(text.len(), |(at, _)| found.end() + at);
     Ok(Some(Section {
         heading: found.range(),
         end,
@@ -194,31 +196,42 @@ fn section(text: &str, label: &str) -> Result<Option<Section>, String> {
     }))
 }
 
+/// The lines of `text` outside fenced code, each with its byte offset and
+/// without its line ending. A heading in a fenced example is not a heading.
+/// `None` when a fence is left open: everything after it would be code.
+fn prose_lines(text: &str) -> Option<Vec<(usize, &str)>> {
+    let mut fence: Option<(char, usize)> = None;
+    let mut offset = 0;
+    let mut lines = Vec::new();
+    for raw in text.split_inclusive('\n') {
+        let start = offset;
+        offset += raw.len();
+        let line = raw.trim_end_matches(['\n', '\r']);
+        let Some(mark) = FENCE.captures(line).map(|caps| caps.get(1).unwrap()) else {
+            if fence.is_none() {
+                lines.push((start, line));
+            }
+            continue;
+        };
+        let kind = (mark.as_str().as_bytes()[0] as char, mark.len());
+        match fence {
+            None => fence = Some(kind),
+            Some((open, len))
+                if kind.0 == open && kind.1 >= len && line[mark.end()..].trim().is_empty() =>
+            {
+                fence = None
+            }
+            Some(_) => {}
+        }
+    }
+    fence.is_none().then_some(lines)
+}
+
 fn check_sections(label: &str, notes: &str) -> Result<(), String> {
     let order = SECTIONS.join(", ");
     let mut last = None;
-    // Headings inside a fenced example are not sections.
-    let mut fence: Option<(char, usize)> = None;
-    for line in notes.lines().map(|line| line.trim_end_matches('\r')) {
-        if let Some(caps) = FENCE.captures(line) {
-            let mark = &caps[1];
-            let kind = (mark.as_bytes()[0] as char, mark.len());
-            match fence {
-                None => fence = Some(kind),
-                Some((open, len))
-                    if kind.0 == open
-                        && kind.1 >= len
-                        && line[caps.get(1).unwrap().end()..].trim().is_empty() =>
-                {
-                    fence = None
-                }
-                Some(_) => {}
-            }
-            continue;
-        }
-        if fence.is_some() {
-            continue;
-        }
+    let lines = prose_lines(notes).ok_or_else(|| format!("Unclosed code fence in {label}"))?;
+    for (_, line) in lines {
         let Some(caps) = HEADING.captures(line) else {
             continue;
         };
@@ -364,7 +377,7 @@ Image index: `{digest}`, for linux/amd64 and linux/arm64, with a GitHub build at
 | --- | --- |
 | `{x86}` | UniFork for Linux x86_64: systemd and Proxmox VE |
 | `{arm}` | UniFork for Linux ARM64: systemd and Proxmox VE |
-| `<archive>.sigstore.json` | GitHub attestation of the archive: `gh attestation verify <archive> --bundle <archive>.sigstore.json --repo itwormz/unifork` |
+| `<archive>.sigstore.json` | GitHub attestation of the archive: `gh attestation verify <archive> --bundle <archive>.sigstore.json --repo itwormz/unifork --signer-workflow itwormz/unifork/.github/workflows/release.yml --source-ref refs/tags/v{version}` |
 | `SHA256SUMS` | SHA-256 of both archives and of the `unifork` executable inside each |
 "
     ))
@@ -635,6 +648,22 @@ mod tests {
     }
 
     #[test]
+    fn a_fenced_version_heading_does_not_end_the_notes() {
+        let text = "## [Unreleased]\n\n### Fixed\n\n- Example:\n\n```md\n## Example\n[x]: y\n```\n\n\
+                    - After.\n\n## [0.0.1] - 2026-01-01\n\n- Old.\n";
+        let notes = section(text, "Unreleased").unwrap().unwrap().notes;
+        assert!(notes.ends_with("- After."), "{notes:?}");
+    }
+
+    #[test]
+    fn an_unclosed_fence_is_refused() {
+        let text = "## [Unreleased]\n\n### Fixed\n\n```md\n- F.\n\n## [0.0.1] - 2026-01-01\n\n- Old.\n\n\
+                    [0.0.1]: https://example.com\n";
+        let err = section(text, "Unreleased").err().unwrap();
+        assert!(err.contains("Unclosed code fence"), "{err}");
+    }
+
+    #[test]
     fn a_fence_closes_only_on_its_own_mark() {
         // The inner line has another character, is shorter, or carries text,
         // so it leaves the example open; the real closing line ends it.
@@ -705,6 +734,10 @@ mod tests {
         ] {
             assert!(body.contains(&file), "{file}");
         }
+        // The suggested check pins the workflow and the tag that built the archive.
+        assert!(body.contains(&format!(
+            "--signer-workflow itwormz/unifork/.github/workflows/release.yml --source-ref refs/tags/v{next}`"
+        )));
     }
 
     #[test]
