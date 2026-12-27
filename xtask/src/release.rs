@@ -19,8 +19,14 @@ const NO_VERSION_LINE: &str = "Could not locate the UniFork version line in the 
 static SEMVER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$").unwrap());
 /// The next version heading ends a section even inside a fence: a fence left
-/// open must not reach into the versions below.
-static VERSION_HEADING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^## \[").unwrap());
+/// open must not reach into the versions below. An example such as
+/// `## [Example]` is not a version.
+static VERSION_HEADING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?m)^## \[(?:Unreleased|(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))\]",
+    )
+    .unwrap()
+});
 static SECTION_END: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?:## |\[[^\]\n]+\]: )").unwrap());
 /// A level-3 ATX heading: up to three spaces of indent, optional closing hashes.
@@ -696,6 +702,13 @@ mod tests {
         assert!(err.contains("Unclosed code fence"), "{err}");
         let err = check_sections("Unreleased", "```\n### Bogus\n").unwrap_err();
         assert!(err.contains("Unclosed code fence"), "{err}");
+    }
+
+    #[test]
+    fn a_fenced_link_style_heading_stays_in_the_example() {
+        let text = "## [Unreleased]\n\n### Fixed\n\n```md\n## [Example]\n```\n\n- After.\n\n## [0.0.1] - 2026-01-01\n";
+        let notes = section(text, "Unreleased").unwrap().unwrap().notes;
+        assert!(notes.ends_with("- After."), "{notes:?}");
     }
 
     #[test]
