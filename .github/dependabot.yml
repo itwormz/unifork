@@ -25,6 +25,11 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    ignore:
+      # svelte-check calls its TypeScript 7 support experimental: Svelte files
+      # are checked only through a content mapper. Stay on 6 until it is stable.
+      - dependency-name: typescript
+        versions: [">=7"]
     groups:
       minor-and-patch:
         applies-to: version-updates
