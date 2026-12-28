@@ -7,6 +7,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The update settings on the About screen and the automatic backups setting use the same switch, and its line is tall enough to tap on a phone.
+
 ### Fixed
 
 - A message that appears while a confirmation is open shows inside it, instead of under the dimmed page where screen readers could not reach it.

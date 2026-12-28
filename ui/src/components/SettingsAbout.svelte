@@ -7,6 +7,7 @@
   import Button from "../ui/Button.svelte";
   import Section from "../ui/Section.svelte";
   import Skeleton from "../ui/Skeleton.svelte";
+  import Switch from "../ui/Switch.svelte";
   import Confirm from "./Confirm.svelte";
   import { toast } from "../lib/shell/toast.svelte";
 
@@ -154,24 +155,25 @@
       </div>
       {#if showNotes}<p class="notes">{release.notes || t("about.noNotes")}</p>{/if}
     {/if}
-    <label class="row switch">
-      <input type="checkbox" role="switch" checked={status?.enabled ?? true} disabled={busy || !status}
-        onclick={(event) => {
-          event.preventDefault();
-          if (status) void change(() => setUpdatesEnabled(!status?.enabled));
-        }} />
-      {t("about.checkEnabled")}
-    </label>
-    <label class="row switch">
-      <input type="checkbox" role="switch" checked={status?.automatic ?? false}
-        disabled={busy || installing || !status || !!status.unavailable}
-        aria-describedby={status?.unavailable ? "update-unavailable" : undefined}
-        onclick={(event) => {
-          event.preventDefault();
-          if (status) void change(() => setAutomaticUpdates(!status?.automatic));
-        }} />
-      {t("about.automatic")}
-    </label>
+    <Switch
+      checked={status?.enabled ?? true}
+      label={t("about.checkEnabled")}
+      disabled={busy || !status}
+      onclick={(event) => {
+        event.preventDefault();
+        if (status) void change(() => setUpdatesEnabled(!status?.enabled));
+      }}
+    />
+    <Switch
+      checked={status?.automatic ?? false}
+      label={t("about.automatic")}
+      disabled={busy || installing || !status || !!status.unavailable}
+      describedby={status?.unavailable ? "update-unavailable" : undefined}
+      onclick={(event) => {
+        event.preventDefault();
+        if (status) void change(() => setAutomaticUpdates(!status?.automatic));
+      }}
+    />
     {#if status?.unavailable}
       <p class="hint" id="update-unavailable">{t(`about.unavailable.${status.unavailable}`)}</p>
     {/if}
@@ -253,30 +255,6 @@
   .error { color: var(--danger); }
   dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; }
   dd, p { overflow-wrap: anywhere; }
-  .switch { width: fit-content; }
-  .switch input {
-    appearance: none;
-    width: 30px;
-    height: 17px;
-    border-radius: var(--radius-switch);
-    background: var(--seg);
-    border: 1px solid var(--muted);
-    margin: 0;
-    cursor: pointer;
-  }
-  .switch input::before {
-    content: "";
-    display: block;
-    margin: 2px;
-    width: 11px;
-    height: 11px;
-    border-radius: 50%;
-    background: var(--muted);
-  }
-  .switch input:checked { background: var(--accent); border-color: var(--accent); }
-  .switch input:checked::before { margin-inline-start: 15px; background: var(--on-accent); }
-  .switch input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .switch input:disabled { opacity: 0.5; cursor: default; }
   .links { gap: 8px 16px; }
   .notes { white-space: pre-wrap; }
   .legal { padding: 0 16px; }
