@@ -151,13 +151,13 @@
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .heading, li { justify-content: space-between; }
   h3, ul, p { margin: 0; }
-  h3 { font-size: 13px; font-weight: 600; }
+  h3 { font-size: var(--text-size-base); font-weight: 600; }
   ul { padding: 0; list-style: none; }
   li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
   li:last-child { border-bottom: 1px solid var(--line); }
   .actions { gap: 0; }
   .actions a { color: var(--text-button); padding: 8px; }
-  .tag { background: var(--seg); border-radius: var(--radius-inner); padding: 2px 6px; font-size: 12px; }
-  .hint { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .tag { background: var(--seg); border-radius: var(--radius-inner); padding: 2px 6px; font-size: var(--text-size-sm); }
+  .hint { color: var(--muted); font-size: var(--text-size-sm); overflow-wrap: anywhere; }
   .error { color: var(--danger); }
 </style>

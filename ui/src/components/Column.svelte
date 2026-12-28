@@ -108,14 +108,14 @@
   }
   h2 {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     font-weight: 650;
     color: var(--muted);
   }
   .reset {
     padding: 0 6px;
     line-height: 1.4;
-    font-size: 13px;
+    font-size: var(--text-size-base);
     color: var(--muted);
     background: none;
     border: 0;
@@ -130,7 +130,7 @@
   .add {
     padding: 8px 12px;
     font: inherit;
-    font-size: 13px;
+    font-size: var(--text-size-base);
     color: var(--muted);
     background: none;
     border: 1px dashed var(--line);

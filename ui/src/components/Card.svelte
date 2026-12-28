@@ -118,12 +118,12 @@
   }
   strong {
     display: block;
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   small {
     display: block;
     margin-top: 4px;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     color: var(--muted);
   }
   .detail {
@@ -139,7 +139,7 @@
   .badge {
     padding: 1px 6px;
     border-radius: var(--radius-inner);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     font-weight: 650;
     background: var(--seg);
   }
@@ -156,7 +156,7 @@
   .routes {
     display: none;
     padding: 0 12px 8px;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     color: var(--muted);
   }
   .route {

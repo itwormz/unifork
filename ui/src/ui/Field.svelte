@@ -37,7 +37,7 @@
   }
   label {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
   .hint {
     display: inline-flex;
@@ -53,6 +53,6 @@
   }
   .error {
     color: var(--danger);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
 </style>

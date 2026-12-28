@@ -18,7 +18,7 @@
     border-radius: var(--radius-full);
     border: 1px solid #f2c66d66;
     background: #f2c66d22;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
   button {
     border: 0;

@@ -363,7 +363,7 @@
   }
   p {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   .draft {
     color: var(--warning);

@@ -36,7 +36,7 @@
     margin: 0;
     padding: 0;
     list-style: none;
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   li {
     display: flex;
@@ -85,7 +85,7 @@
   }
   .none {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-size-base);
     color: var(--muted);
   }
 </style>

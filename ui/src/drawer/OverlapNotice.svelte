@@ -45,14 +45,14 @@
     padding: 12px;
     border-radius: var(--radius-surface);
     background: var(--warn-card);
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   h4 {
     display: flex;
     align-items: center;
     gap: 6px;
     margin: 0 0 6px;
-    font-size: 13px;
+    font-size: var(--text-size-base);
     color: var(--warning);
   }
   dl {
@@ -70,7 +70,7 @@
   }
   .note {
     margin: 8px 0 0;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     color: var(--muted);
   }
   .link {

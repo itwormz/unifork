@@ -98,7 +98,7 @@
     border-radius: 50%;
     background: var(--seg-on);
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--text-size-xs);
     font-variant-numeric: tabular-nums;
   }
   .dot {

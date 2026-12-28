@@ -225,14 +225,14 @@
   }
   h3 {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--text-size-md);
   }
   p {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--text-size-md);
   }
   .hint {
-    font-size: 13px;
+    font-size: var(--text-size-base);
     color: var(--muted);
   }
   .error {
@@ -253,7 +253,7 @@
     padding: 6px 8px;
     border: 1px solid var(--line);
     border-radius: var(--radius-item);
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   li.held {
     border-color: var(--warning);
@@ -272,7 +272,7 @@
     overflow-y: auto;
     scrollbar-gutter: stable;
     font-family: ui-monospace, monospace;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     overflow-wrap: anywhere;
   }
   .results {
@@ -284,7 +284,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    font-size: 13px;
+    font-size: var(--text-size-base);
     overflow-wrap: anywhere;
   }
   button.link {

@@ -174,7 +174,7 @@
   .sentence { line-height: 2.5; }
   .number { display: inline-block; width: 7ch; vertical-align: middle; line-height: normal; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  p { color: var(--muted); font-size: 12px; margin: 0; }
+  p { color: var(--muted); font-size: var(--text-size-sm); margin: 0; }
   p.calculated { color: var(--accent); }
   p.error { color: var(--danger); }
   .presets, .actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }

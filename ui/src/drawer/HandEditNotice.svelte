@@ -116,14 +116,14 @@
     padding: 12px;
     border-radius: var(--radius-surface);
     background: var(--warn-card);
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   h4 {
     display: flex;
     align-items: center;
     gap: 6px;
     margin: 0 0 6px;
-    font-size: 13px;
+    font-size: var(--text-size-base);
     color: var(--warning);
   }
   dl {
@@ -157,13 +157,13 @@
   }
   h5 {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   ul {
     flex: 1;
     margin: 0;
     padding-left: 16px;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     color: var(--muted);
     overflow-wrap: anywhere;
   }

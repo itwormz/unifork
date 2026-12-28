@@ -234,8 +234,8 @@
   .heading { justify-content: space-between; }
   .hero img { flex: none; }
   h2, h3, p, dl, dd { margin: 0; }
-  h2 { font-size: 18px; }
-  h3 { font-size: 13px; font-weight: 600; }
+  h2 { font-size: var(--text-size-xl); }
+  h3 { font-size: var(--text-size-base); font-weight: 600; }
   .version {
     display: inline-block;
     margin-inline-start: 4px;
@@ -243,13 +243,13 @@
     border-radius: var(--radius-full);
     background: var(--seg);
     color: var(--accent);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     vertical-align: 2px;
   }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
   .accent, a { color: var(--accent); }
   .hint, dt { color: var(--muted); }
-  .hint { font-size: 12px; }
+  .hint { font-size: var(--text-size-sm); }
   .error { color: var(--danger); }
   dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; }
   dd, p { overflow-wrap: anywhere; }

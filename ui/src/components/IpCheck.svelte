@@ -78,14 +78,14 @@
   }
   h3 {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--text-size-md);
   }
   p {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--text-size-md);
   }
   .hint {
-    font-size: 13px;
+    font-size: var(--text-size-base);
     color: var(--muted);
   }
   .error {

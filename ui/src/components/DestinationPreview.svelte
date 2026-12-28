@@ -96,14 +96,14 @@
 <style>
   p {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   .warn {
     color: var(--warning);
   }
   .hint {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
   .error {
     color: var(--danger);
@@ -119,7 +119,7 @@
   ul {
     margin: 0;
     padding-left: 20px;
-    font-size: 13px;
+    font-size: var(--text-size-base);
     overflow-wrap: anywhere;
   }
   .values {

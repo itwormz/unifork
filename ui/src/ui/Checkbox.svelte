@@ -65,6 +65,6 @@
   small {
     display: block;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
 </style>

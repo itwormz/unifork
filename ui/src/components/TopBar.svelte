@@ -161,7 +161,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 15px;
+    font-size: var(--text-size-lg);
     font-weight: 600;
   }
   .grow {
@@ -181,7 +181,7 @@
     background: var(--warn-card);
     color: var(--warning);
     font: inherit;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     cursor: pointer;
   }
   .short {

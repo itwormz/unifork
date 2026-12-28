@@ -58,7 +58,7 @@
     border-radius: var(--radius-inner);
     background: var(--seg-on);
     color: var(--text);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
   .name {
     overflow: hidden;

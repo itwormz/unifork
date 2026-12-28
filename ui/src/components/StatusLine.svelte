@@ -21,7 +21,7 @@
     gap: 4px 20px;
     padding: 8px 16px;
     border-top: 1px solid var(--line);
-    font-size: 13px;
+    font-size: var(--text-size-base);
     color: var(--muted);
   }
   .warn {

@@ -117,5 +117,5 @@
     border: 1px solid var(--line); border-radius: var(--radius-field); background: var(--seg); color: var(--text); padding: 4px 6px;
   }
   input[type="number"] { width: 5em; }
-  p { margin: 0; color: var(--muted); font-size: 12px; }
+  p { margin: 0; color: var(--muted); font-size: var(--text-size-sm); }
 </style>

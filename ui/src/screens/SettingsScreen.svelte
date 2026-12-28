@@ -112,7 +112,7 @@
     margin-inline-start: 8px;
     padding: 1px 6px;
     border-radius: var(--radius-inner);
-    font-size: 11px;
+    font-size: var(--text-size-xs);
     color: var(--accent);
     background: var(--seg);
   }
