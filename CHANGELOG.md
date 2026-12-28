@@ -10,7 +10,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - A message that appears while a confirmation is open shows inside it, instead of under the dimmed page where screen readers could not reach it.
-- On a phone, a message at the bottom of the screen uses the full width before it wraps.
+- Short messages appear at the top of the screen, under the top bar, so they no longer cover the Save button of a panel on a phone, and on a phone they use the full width before they wrap.
 - A list that opens from a field, such as the device list in the router settings, opens above the field when there is no room below it, instead of running off the screen.
 - Escape in the list of decisions in the top bar closes only the list; the open panel of an object stays.
 - On a phone, the menu of sections keeps the keyboard inside it while it is open, and screen readers no longer reach the page under it.

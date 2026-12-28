@@ -1,5 +1,5 @@
-// Short messages at the bottom of the screen (spec §9): shown for 3 s, never
-// shifting the layout.
+// Short messages at the top of the screen: shown for 3 s, never shifting the
+// layout or covering a form's buttons at the bottom.
 
 export const TOAST_MS = 3000;
 
