@@ -87,6 +87,22 @@ test("edits schedule and event settings in UTC", async () => {
   });
 });
 
+test("keeps automatic backups only between 1 and 365 and saves nothing else", async () => {
+  const { fetch } = setup();
+  const keep = await screen.findByRole("spinbutton", { name: /Keep the last/ });
+  const puts = () => fetch.mock.calls.filter(([, init]) => init?.method === "PUT").length;
+  // The same number written another way is no change to save.
+  await fireEvent.input(keep, { target: { value: "07" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect([puts(), screen.queryByText(/keep between 1 and 365/)]).toEqual([0, null]);
+  for (const value of ["", "0", "366", "1.5"]) {
+    await fireEvent.input(keep, { target: { value } });
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByText(/keep between 1 and 365/)).toBeTruthy();
+  }
+  expect(puts()).toBe(0);
+});
+
 test("explains memory mode and hides backup actions", async () => {
   setup([], false);
   expect(await screen.findByText("Backups require persistent storage.")).toBeTruthy();
