@@ -101,8 +101,12 @@
         aria-expanded={listOpen}
         onclick={() => (listOpen = !listOpen)}
         onkeydown={(e) => e.key === "Escape" && (listOpen = false)}
+        aria-label={t("top.decisions", { n: decisions.length })}
+        title={t("top.decisions", { n: decisions.length })}
       >
-        <Icon name="warning" size={14} />{t("top.decisions", { n: decisions.length })}
+        <Icon name="warning" size={14} /><span class="long">{t("top.decisions", { n: decisions.length })}</span><span
+          class="short">{decisions.length}</span
+        >
       </button>
       {#if listOpen}
         <ul class="list">
@@ -180,6 +184,9 @@
     font-size: 12px;
     cursor: pointer;
   }
+  .short {
+    display: none;
+  }
   .list {
     position: absolute;
     top: calc(100% + 6px);
@@ -237,17 +244,33 @@
     cursor: pointer;
   }
   @media (max-width: 900px) {
-    header:has(:global(.spaghetti-chip)) {
+    /* What does not fit moves to a second row, whatever the language, and the title keeps its width. */
+    header {
       height: auto;
       min-height: 52px;
       flex-wrap: wrap;
+      row-gap: 8px;
       padding-block: 8px;
     }
     header :global(.spaghetti-chip) {
       order: 1;
     }
+    .actions {
+      margin-inline-start: auto;
+    }
     .menu {
       display: grid;
+    }
+    /* A phone has room for the count only; the button's name and tooltip keep the words. */
+    .need .long {
+      display: none;
+    }
+    .need .short {
+      display: inline;
+    }
+    /* The fixed width keeps the count from shifting the bar; a phone has no room for it. */
+    .actions :global(button) {
+      min-width: 0;
     }
   }
 </style>
