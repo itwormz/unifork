@@ -91,6 +91,24 @@ test("the_decisions_list_gives_the_focus_back_and_counts_as_a_layer", async () =
   expect(document.activeElement).toBe(pill);
 });
 
+test("escape_closes_the_decisions_list_and_nothing_under_it", async () => {
+  render(TopBar, { ...base, decisions: [{ key: "destination:3", title: "Видео" }], onopen: vi.fn() });
+  const pill = screen.getByRole("button", { name: "Нужно решение · 1" });
+  // The map clears its selection, and with it the drawer, on an Escape nobody handled.
+  for (const target of [() => screen.getByRole("button", { name: /Видео/ }), () => pill]) {
+    await fireEvent.click(pill);
+    const handled = !(await fireEvent.keyDown(target(), { key: "Escape" }));
+    expect(handled).toBe(true);
+    expect(screen.queryByRole("button", { name: /Видео/ })).toBeNull();
+  }
+  // With the list closed, Escape is the page's again.
+  expect(await fireEvent.keyDown(pill, { key: "Escape" })).toBe(true);
+  // A click focuses the button, as Safari does not, so the list's Escape reaches it.
+  pill.blur();
+  await fireEvent.click(pill);
+  expect(document.activeElement).toBe(pill);
+});
+
 test("the_decisions_list_opens_in_the_top_layer", async () => {
   render(TopBar, { ...base, decisions: [{ key: "destination:3", title: "Видео" }], onopen: vi.fn() });
   await fireEvent.click(screen.getByRole("button", { name: "Нужно решение · 1" }));
