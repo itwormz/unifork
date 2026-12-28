@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-28
+
 ### Changed
 
 - The update settings on the About screen and the automatic backups setting use the same switch, and its line is tall enough to tap on a phone.
@@ -124,3 +126,4 @@ and this project follows [Semantic Versioning](https://semver.org/).
 [0.0.5]: https://github.com/itwormz/unifork/releases/tag/v0.0.5
 [0.0.6]: https://github.com/itwormz/unifork/releases/tag/v0.0.6
 [0.0.7]: https://github.com/itwormz/unifork/releases/tag/v0.0.7
+[0.0.8]: https://github.com/itwormz/unifork/releases/tag/v0.0.8
