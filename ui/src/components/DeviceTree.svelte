@@ -5,6 +5,7 @@
   import Checkbox from "../ui/Checkbox.svelte";
   import Field from "../ui/Field.svelte";
   import Input from "../ui/Input.svelte";
+  import LinkButton from "../ui/LinkButton.svelte";
 
   interface Props {
     model: Model;
@@ -47,11 +48,11 @@
     {@const open = isOpen(key)}
     <div class="node">
       <div class="head">
-        <button type="button" class="toggle" aria-expanded={open} disabled={searching} onclick={() => toggle(key)}>
+        <LinkButton tone="inherit" wide expanded={open} disabled={searching} onclick={() => toggle(key)}>
           <span aria-hidden="true">{open ? "▾" : "▸"}</span>
           {node.network ? node.network.name : t("group.noNetwork")}
           <span class="muted">{node.network?.subnet ?? ""}</span>
-        </button>
+        </LinkButton>
         {#if node.network}
           {@const net = node.network}
           <Checkbox
@@ -104,19 +105,6 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-  }
-  .toggle {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex: 1;
-    text-align: left;
-    background: none;
-    border: 0;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-    padding: 2px 0;
   }
   ul {
     list-style: none;

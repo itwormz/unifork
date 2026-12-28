@@ -18,6 +18,7 @@ import Textarea from "./Textarea.svelte";
 import Toasts from "./Toasts.svelte";
 import Switch from "./Switch.svelte";
 import IconButton from "./IconButton.svelte";
+import LinkButton from "./LinkButton.svelte";
 import Combobox from "./Combobox.svelte";
 import Popover from "./Popover.svelte";
 
@@ -278,6 +279,26 @@ test("icon_button_in_a_row_keeps_a_fine_icon_in_a_full_size_target", () => {
   render(IconButton, { icon: "close", label: "Убрать", iconSize: 16 });
   const button = screen.getByRole("button", { name: "Убрать" });
   expect([button.className.includes("md"), button.querySelector("svg")?.getAttribute("width")]).toEqual([true, "16"]);
+});
+
+test("link_button_reads_as_text_and_says_when_it_shows_more", async () => {
+  const onclick = vi.fn();
+  render(LinkButton, { children: text("Открыть Офис"), expanded: false, onclick });
+  const link = screen.getByRole("button", { name: "Открыть Офис" });
+  expect([link.getAttribute("type"), link.getAttribute("aria-expanded"), link.className.includes("link")]).toEqual(["button", "false", true]);
+  await fireEvent.click(link);
+  expect(onclick).toHaveBeenCalledOnce();
+});
+
+test("link_button_cut_short_keeps_its_full_name_on_hover", () => {
+  render(LinkButton, { children: text("Очень длинное имя группы"), title: "Очень длинное имя группы", truncate: true, tone: "inherit" });
+  const link = screen.getByRole("button", { name: "Очень длинное имя группы" });
+  expect([link.getAttribute("title"), link.getAttribute("aria-expanded"), link.className.includes("truncate"), link.className.includes("inherit")]).toEqual(["Очень длинное имя группы", null, true, true]);
+});
+
+test("button_pressed_says_so", () => {
+  render(Button, { children: text("Часто"), pressed: true });
+  expect(screen.getByRole("button", { name: "Часто" }).getAttribute("aria-pressed")).toBe("true");
 });
 
 test("icon_has_no_title_and_is_aria_hidden", () => {

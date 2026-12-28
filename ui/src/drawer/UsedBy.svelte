@@ -3,6 +3,7 @@
   import { t } from "../lib/i18n";
   import { objectTitle } from "../lib/model/model";
   import type { Model } from "../lib/server/types";
+  import LinkButton from "../ui/LinkButton.svelte";
   import Section from "../ui/Section.svelte";
 
   interface Props {
@@ -21,7 +22,7 @@
     <ul>
       {#each keys as key (key)}
         {@const name = objectTitle(model, key)}
-        <li><button type="button" title={name} onclick={() => onopen(key)}>{name}</button></li>
+        <li><LinkButton truncate title={name} onclick={() => onopen(key)}>{name}</LinkButton></li>
       {/each}
     </ul>
   {/if}
@@ -38,27 +39,6 @@
   }
   li {
     min-width: 0;
-  }
-  button {
-    display: block;
-    max-width: 100%;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--accent);
-    font: inherit;
-    text-align: left;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  button:hover {
-    text-decoration: underline;
-  }
-  button:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
   }
   .none {
     margin: 0;
