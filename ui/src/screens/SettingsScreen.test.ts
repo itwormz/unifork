@@ -467,6 +467,7 @@ test("refresh presets fill the controls and reset uses the existing save flow", 
   const normal = await screen.findByRole("button", { name: t("refresh.preset.normal"), pressed: true });
   const frequent = screen.getByRole("button", { name: t("refresh.preset.frequent") });
   const list = screen.getByLabelText<HTMLInputElement>(t("refresh.list"));
+  expect(frequent.getAttribute("aria-pressed")).toBe("false");
   await fireEvent.click(frequent);
   expect(frequent.getAttribute("aria-pressed")).toBe("true");
   expect(list.value).toBe("15");

@@ -9,6 +9,7 @@
   import { reasonText, resultTitle } from "../lib/model/queue";
   import type { ApplyItemView, Freshness, Model, RefreshView, VersionDetail, VersionSummary } from "../lib/server/types";
   import Button from "../ui/Button.svelte";
+  import LinkButton from "../ui/LinkButton.svelte";
   import Skeleton from "../ui/Skeleton.svelte";
   import Confirm from "./Confirm.svelte";
   import ItemResult from "./ItemResult.svelte";
@@ -162,10 +163,10 @@
         {@const detail = details[v.id]}
         <li class:held={typeof v.status === "object"}>
           <div class="row">
-            <button type="button" class="link" aria-expanded={open === v.id} onclick={() => toggle(v)}>
+            <span class="open"><LinkButton tone="inherit" wide expanded={open === v.id} onclick={() => toggle(v)}>
               {stamp(v.created_at)} · {versionStatusText(v.status)} · {addresses(v.count)} ·
               {t("ver.diff", { added: v.added, removed: v.removed })}
-            </button>
+            </LinkButton></span>
             {#if v.status === "Previous"}
               <Button disabled={off} onclick={() => ask(v)}>{t("ver.rollback")}</Button>
             {:else if v.status !== "Current"}
@@ -258,6 +259,10 @@
   li.held {
     border-color: var(--warning);
   }
+  .open {
+    flex: 1;
+    min-width: 0;
+  }
   .row {
     display: flex;
     flex-wrap: wrap;
@@ -285,18 +290,6 @@
     flex-direction: column;
     gap: 2px;
     font-size: var(--text-size-base);
-    overflow-wrap: anywhere;
-  }
-  button.link {
-    flex: 1;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-    min-width: 0;
-    background: none;
-    border: none;
-    padding: 0;
-    text-align: left;
     overflow-wrap: anywhere;
   }
 </style>

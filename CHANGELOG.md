@@ -12,6 +12,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - The update settings on the About screen and the automatic backups setting use the same switch, and its line is tall enough to tap on a phone.
 - The buttons that show only an icon (the menu, closing a panel, removing a link, resetting a column's order, closing a hint on the map) are built the same way and show their name when you hover over them. Resetting a column's order and closing a map hint are larger to tap, the reset is drawn as an icon, and the close button of a panel is a little larger.
 - The automatic backups settings and the device list of a group use the same checkboxes, fields and day picker as the rest of the interface. The checkbox that selects a whole network is easier to tap.
+- Links and rows that open inside panels (more addresses or list items, the other destination, the objects a rule is used in, a version's details, a network in the device list) are built the same way. Links to more items and to the other destination use the accent colour of the theme, which is easier to read in the dark theme. The refresh presets have the shape of the other buttons and fade while the settings are saved.
 
 ### Fixed
 
