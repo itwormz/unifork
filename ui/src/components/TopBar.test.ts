@@ -149,8 +149,10 @@ test("old_bell_gear_and_standalone_logout_are_gone", () => {
 test("menu_button_only_when_asked", async () => {
   const onmenu = vi.fn();
   const { unmount } = render(TopBar, { ...base, onmenu });
-  await fireEvent.click(screen.getByRole("button", { name: "Меню" }));
-  expect(onmenu).toHaveBeenCalledOnce();
+  const button = screen.getByRole("button", { name: "Меню" });
+  await fireEvent.click(button);
+  // The rail gives the focus back to the button that opened it.
+  expect(onmenu).toHaveBeenCalledExactlyOnceWith(button);
   unmount();
   render(TopBar, base);
   expect(screen.queryByRole("button", { name: "Меню" })).toBeNull();
