@@ -423,9 +423,14 @@ test("tabs_leave_other_keys_alone_even_when_their_panel_is_gone", async () => {
   render(Tabs, { tabs: [{ id: "a", label: "A" }, { id: "b", label: "B" }], get active() { if (gone) throw new Error("closed"); return "a"; }, label: "T", onchange: vi.fn() });
   const tab = screen.getByRole("tab", { name: "A" });
   gone = true;
+  // jsdom reports a throwing listener to window, not to the caller.
+  const errors: unknown[] = [];
+  const caught = (e: ErrorEvent) => { errors.push(e.error); e.preventDefault(); };
+  window.addEventListener("error", caught);
   const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-  expect(() => tab.dispatchEvent(escape)).not.toThrow();
-  expect(escape.defaultPrevented).toBe(false);
+  tab.dispatchEvent(escape);
+  window.removeEventListener("error", caught);
+  expect([errors, escape.defaultPrevented]).toEqual([[], false]);
 });
 
 test("empty_segmented_and_tabs_ignore_arrows", async () => {

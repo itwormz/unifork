@@ -123,6 +123,7 @@
   .device .dot {
     flex: none;
     align-self: flex-start;
+    margin-top: 6px;
     margin-top: calc((1lh - 8px) / 2);
   }
   .muted {

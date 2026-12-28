@@ -52,6 +52,8 @@
   }
   .text {
     min-width: 0;
+    /* 3 px where a browser has no lh unit. */
+    padding-block: 3px;
     padding-block: calc((24px - 1lh) / 2);
   }
   .bare input {
