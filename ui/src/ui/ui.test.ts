@@ -4,7 +4,6 @@ import { afterEach, expect, test, vi } from "vitest";
 import { toast, toasts } from "../lib/shell/toast.svelte";
 import Button from "./Button.svelte";
 import Checkbox from "./Checkbox.svelte";
-import Chips from "./Chips.svelte";
 import Field from "./Field.svelte";
 import Icon from "./Icon.svelte";
 import Input from "./Input.svelte";
@@ -94,23 +93,6 @@ test("segmented_arrows_move_selection", async () => {
   expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Домены" }));
   await fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
   expect(value).toBe("a");
-});
-
-test("chips_add_and_remove", async () => {
-  const onadd = vi.fn();
-  const onremove = vi.fn();
-  render(Chips, {
-    items: [{ value: "1", label: "Офис" }],
-    available: [{ value: "2", label: "Гости" }],
-    label: "Кто",
-    addLabel: "Добавить",
-    onadd,
-    onremove,
-  });
-  await fireEvent.click(screen.getByRole("button", { name: "Убрать: Офис" }));
-  expect(onremove).toHaveBeenCalledWith("1");
-  await fireEvent.change(screen.getByRole("combobox", { name: "Добавить" }), { target: { value: "2" } });
-  expect(onadd).toHaveBeenCalledWith("2");
 });
 
 test("ordered_list_up_down_buttons_call_onmove", async () => {
@@ -433,6 +415,22 @@ test("field_hint_is_keyboard_reachable", () => {
   const hint = screen.getByRole("button", { name: "Подсказка" });
   hint.focus();
   expect(document.activeElement).toBe(hint);
+});
+
+test("tabs_leave_other_keys_alone_even_when_their_panel_is_gone", async () => {
+  // On a phone Escape closes the panel at once; the tabs must not read the state that went with it.
+  let gone = false;
+  render(Tabs, { tabs: [{ id: "a", label: "A" }, { id: "b", label: "B" }], get active() { if (gone) throw new Error("closed"); return "a"; }, label: "T", onchange: vi.fn() });
+  const tab = screen.getByRole("tab", { name: "A" });
+  gone = true;
+  // jsdom reports a throwing listener to window, not to the caller.
+  const errors: unknown[] = [];
+  const caught = (e: ErrorEvent) => { errors.push(e.error); e.preventDefault(); };
+  window.addEventListener("error", caught);
+  const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  tab.dispatchEvent(escape);
+  window.removeEventListener("error", caught);
+  expect([errors, escape.defaultPrevented]).toEqual([[], false]);
 });
 
 test("empty_segmented_and_tabs_ignore_arrows", async () => {

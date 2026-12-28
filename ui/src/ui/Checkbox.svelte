@@ -20,7 +20,7 @@
 <label class:bare={hideLabel}>
   <input type="checkbox" aria-label={hideLabel ? label : undefined} bind:checked {disabled} {onchange} {onclick} />
   {#if children}
-    {@render children()}
+    <span class="text">{@render children()}</span>
   {:else if !hideLabel}
     <span class="text">
       {label}
@@ -30,10 +30,12 @@
 </label>
 
 <style>
+  /* At least 24 px to tap. The box and the first line of the words are centred in the first 24 px, so a box stays by the first line when the words wrap or a hint follows. */
   label {
     display: flex;
     align-items: flex-start;
     gap: 8px;
+    min-height: 24px;
     color: var(--text);
     cursor: pointer;
   }
@@ -47,7 +49,12 @@
     align-items: center;
     justify-content: center;
     min-width: 24px;
-    min-height: 24px;
+  }
+  .text {
+    min-width: 0;
+    /* 3 px where a browser has no lh unit. */
+    padding-block: 3px;
+    padding-block: calc((24px - 1lh) / 2);
   }
   .bare input {
     margin: 0;
@@ -58,7 +65,7 @@
     position: relative;
     width: 16px;
     height: 16px;
-    margin: 1px 0 0;
+    margin: 4px 0 0;
     border: 1.5px solid var(--cb-off);
     border-radius: var(--radius-inner);
     background: transparent;
