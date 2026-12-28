@@ -2,7 +2,6 @@
   import { setContext, tick, untrack } from "svelte";
   import { t } from "./lib/i18n";
   import { HELD } from "./lib/shell/held";
-  import { modals } from "./lib/shell/modals";
   import { routingLock } from "./lib/model/savelock.svelte";
   import { getUpdateStatus, onStorageMissing, session } from "./lib/server/api";
   import { canLeave, guard, setAsker, setHeld } from "./lib/shell/guard.svelte";
@@ -15,6 +14,7 @@
   import type { Model, UpdateStatus } from "./lib/server/types";
   import JournalScreen from "./screens/JournalScreen.svelte";
   import SettingsScreen from "./screens/SettingsScreen.svelte";
+  import Dialog from "./ui/Dialog.svelte";
   import Rail from "./ui/Rail.svelte";
   import Skeleton from "./ui/Skeleton.svelte";
   import Toasts from "./ui/Toasts.svelte";
@@ -59,35 +59,24 @@
   let railOpen = $state(false);
   let railEl = $state<HTMLElement>();
   /** The menu button that opened the rail: the focus goes back to it. */
-  let railReturn: HTMLElement | null = null;
-  let railWasOpen = false;
+  let railOpener = $state<HTMLElement>();
+  // Opened, the focus goes to the first link, past the logo. The dialog gives it back to the menu button.
   $effect(() => {
     if (railOpen) tick().then(() => railEl?.querySelector<HTMLElement>("a")?.focus());
-    else if (railWasOpen) railReturn?.focus();
-    railWasOpen = railOpen;
+  });
+  // A screen grown wide shows the rail in its place: the overlay is gone, not waiting to come back.
+  $effect(() => {
+    if (!narrowScreen) railOpen = false;
   });
   // The rail closes once the move is accepted, not when the link is pressed (a dirty form may refuse it).
   $effect(() => {
     void route.screen;
     railOpen = false;
   });
-  // The open rail overlay is a layer over the drawer: Escape closes it first.
-  $effect(() => {
-    if (!railOpen) return;
-    modals.open++;
-    return () => modals.open--;
-  });
   const spaghetti = new SpaghettiMode();
   $effect(() => {
     if (route.screen !== "map") spaghetti.reset();
   });
-
-  const onkeydown = (e: KeyboardEvent) => {
-    if (railOpen && e.key === "Escape" && !e.defaultPrevented) {
-      e.preventDefault();
-      railOpen = false;
-    }
-  };
 
   /** The one open drawer; `null` when closed. */
   let drawer = $state<DrawerState | null>(null);
@@ -219,7 +208,7 @@
   });
 </script>
 
-<svelte:window {onkeydown} onkeydowncapture={(e) => route.screen === "map" && spaghetti.key(e)} onresize={() => (narrowScreen = narrow())} />
+<svelte:window onkeydowncapture={(e) => route.screen === "map" && spaghetti.key(e)} onresize={() => (narrowScreen = narrow())} />
 
 {#snippet extra()}
   {#if spaghetti.active}
@@ -228,11 +217,16 @@
 {/snippet}
 
 <div class="shell">
-  <div class="rail" class:open={railOpen} bind:this={railEl} inert={narrowScreen && drawer !== null}>
+  {#snippet rail()}
     <Rail screen={route.screen} spinning={spaghetti.active} onlogo={route.screen === "map" ? spaghetti.logo : undefined} updateAvailable={updates?.available} onpick={(screen) => screen === route.screen && (railOpen = false)} />
-  </div>
-  {#if railOpen}
-    <button type="button" class="scrim" aria-label={t("common.close")} tabindex="-1" onclick={() => (railOpen = false)}></button>
+  {/snippet}
+  {#if !narrowScreen}
+    <div class="rail">{@render rail()}</div>
+  {:else if railOpen}
+    <!-- On a narrow screen the rail opens over the page from the menu button. -->
+    <Dialog label={t("rail.label")} side="start" opener={railOpener} oncancel={() => (railOpen = false)}>
+      <div class="overlay" bind:this={railEl}>{@render rail()}</div>
+    </Dialog>
   {/if}
   <div class="column" inert={narrowScreen && drawer !== null}>
     <div class="top">
@@ -248,7 +242,7 @@
         onApply={() => go({ kind: "queue" })}
         ondiscard={refresh}
         onmenu={(button) => {
-          railReturn = button;
+          railOpener = button;
           railOpen = true;
         }}
       />
@@ -334,12 +328,12 @@
     flex: none;
     height: 100vh;
   }
+  .overlay {
+    height: 100%;
+  }
   .column {
     flex: 1;
     min-width: 0;
-  }
-  .scrim {
-    display: none;
   }
   .slot {
     position: sticky;
@@ -356,16 +350,6 @@
   }
   /* The same 900 px as NARROW_PX in lib/board/drag.ts. */
   @media (max-width: 900px) {
-    .rail {
-      position: fixed;
-      z-index: 25;
-      transform: translateX(-100%);
-      visibility: hidden;
-    }
-    .rail.open {
-      transform: none;
-      visibility: visible;
-    }
     .slot {
       position: fixed;
       top: 0;
@@ -375,14 +359,6 @@
     }
     .slot.open {
       width: 100%;
-    }
-    .scrim {
-      display: block;
-      position: fixed;
-      inset: 0;
-      z-index: 24;
-      border: 0;
-      background: var(--scrim);
     }
   }
   main {
