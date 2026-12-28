@@ -229,7 +229,7 @@
 {/if}
 
 <style>
-  .hero, .row { display: flex; align-items: center; gap: 10px; }
+  .hero, .row { display: flex; align-items: center; gap: 8px; }
   .row { flex-wrap: wrap; }
   .heading { justify-content: space-between; }
   .hero img { flex: none; }
@@ -239,8 +239,8 @@
   .version {
     display: inline-block;
     margin-inline-start: 4px;
-    padding: 1px 7px;
-    border-radius: 10px;
+    padding: 1px 8px;
+    border-radius: var(--radius-full);
     background: var(--seg);
     color: var(--accent);
     font-size: 12px;
@@ -258,7 +258,7 @@
     appearance: none;
     width: 30px;
     height: 17px;
-    border-radius: 12px;
+    border-radius: var(--radius-switch);
     background: var(--seg);
     border: 1px solid var(--muted);
     margin: 0;

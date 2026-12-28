@@ -174,10 +174,10 @@
   .need {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 3px 10px;
+    gap: 4px;
+    padding: 2px 8px;
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--radius-full);
     background: var(--warn-card);
     color: var(--warning);
     font: inherit;
@@ -197,16 +197,16 @@
     padding: 6px;
     list-style: none;
     border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border-radius: var(--radius-surface);
     background: var(--card);
-    box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+    box-shadow: var(--shadow-menu);
   }
   .list button {
     display: block;
     width: 100%;
-    padding: 7px 8px;
+    padding: 6px 8px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-item);
     background: none;
     color: var(--text);
     font: inherit;
@@ -238,7 +238,7 @@
     height: 32px;
     padding: 0;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--text);
     cursor: pointer;

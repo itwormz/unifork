@@ -274,9 +274,9 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 12px 14px;
+    padding: 12px 16px;
     background: var(--card);
-    border-radius: 8px;
+    border-radius: var(--radius-surface);
     font-size: 13px;
   }
   .head {

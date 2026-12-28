@@ -114,7 +114,7 @@
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   input, select { font: inherit; }
   input[type="number"], input[type="time"], select {
-    border: 1px solid var(--line); border-radius: 4px; background: var(--seg); color: var(--text); padding: 4px 6px;
+    border: 1px solid var(--line); border-radius: var(--radius-field); background: var(--seg); color: var(--text); padding: 4px 6px;
   }
   input[type="number"] { width: 5em; }
   p { margin: 0; color: var(--muted); font-size: 12px; }

@@ -214,8 +214,8 @@
     align-items: center;
     gap: 8px;
     height: 32px;
-    padding: 0 8px 0 10px;
-    border-radius: 4px;
+    padding: 0 8px;
+    border-radius: var(--radius-item);
     background: var(--field);
   }
   .name {
@@ -239,7 +239,7 @@
     margin: -8px -8px -8px 0;
     padding: 0;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--radius-inner);
     background: transparent;
     color: var(--muted);
     cursor: pointer;

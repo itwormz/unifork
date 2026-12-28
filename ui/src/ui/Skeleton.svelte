@@ -23,7 +23,7 @@
     flex-direction: column;
   }
   .block {
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     background: var(--field);
     animation: pulse 1.4s ease-in-out infinite;
   }

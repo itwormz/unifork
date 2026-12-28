@@ -382,7 +382,7 @@
       inset: 0;
       z-index: 24;
       border: 0;
-      background: rgb(0 0 0 / 0.5);
+      background: var(--scrim);
     }
   }
   main {

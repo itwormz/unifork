@@ -112,13 +112,13 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 8px 10px;
+    padding: 8px 12px;
     border: 1px solid var(--line);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
   }
   ul {
     margin: 0;
-    padding-left: 18px;
+    padding-left: 20px;
     font-size: 13px;
     overflow-wrap: anywhere;
   }

@@ -34,7 +34,7 @@
 <style>
   .tabs {
     display: flex;
-    gap: 18px;
+    gap: 16px;
     padding: 0 16px;
     border-bottom: 1px solid var(--line);
   }

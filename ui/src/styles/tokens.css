@@ -29,10 +29,25 @@
   --well-border: light-dark(#d6d9de, #24262a);
   --inactive-line: light-dark(#7d8590, #6c747e);
   --warn-card: light-dark(#fbf1dc, #2b2619);
+  /* Shape. UniFork keeps its own corners: 4px on controls, 8px on cards, menus and dialogs. */
+  --radius-inner: 4px; /* checkbox, tag, badge */
+  --radius-control: 4px; /* button */
+  --radius-field: 4px; /* field and select */
+  --radius-area: 4px; /* multi-line field */
+  --radius-item: 4px; /* menu or list row */
+  --radius-nested: calc(var(--radius-control) - 2px); /* a button inside a group with 2px padding */
+  --radius-surface: 8px; /* card, menu, dialog, toast */
+  --radius-switch: 999px;
+  --radius-full: 999px; /* pill, dot */
+  --radius-flag: 2px; /* a flag keeps its square corners */
+  --board-radius: 14px; /* map columns */
+
+  --shadow-card: 0 3px 8px rgb(0 0 0 / 0.067);
+  --shadow-lift: 0 10px 22px rgb(0 0 0 / 0.267); /* a card being dragged */
+  --shadow-menu: 0 6px 20px rgb(0 0 0 / 0.18);
+  --shadow-toast: 0 4px 16px rgb(0 0 0 / 0.35); /* a toast has no border, so it stands out by its shadow */
   /* Behind a modal dialog. */
   --scrim: rgb(0 0 0 / 0.5);
-  --radius: 8px;
-  --board-radius: 14px;
 }
 
 /* The system theme unless one is chosen: `data-theme` on <html> wins either way. */

@@ -23,7 +23,7 @@
   label {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
+    gap: 8px;
     color: var(--text);
     cursor: pointer;
   }
@@ -39,7 +39,7 @@
     height: 16px;
     margin: 1px 0 0;
     border: 1.5px solid var(--cb-off);
-    border-radius: 3px;
+    border-radius: var(--radius-inner);
     background: transparent;
     cursor: inherit;
   }

@@ -113,8 +113,8 @@
 
 <style>
   .hand-edit {
-    padding: 10px 12px;
-    border-radius: var(--radius);
+    padding: 12px;
+    border-radius: var(--radius-surface);
     background: var(--warn-card);
     font-size: 13px;
   }
@@ -129,7 +129,7 @@
   dl {
     display: grid;
     grid-template-columns: max-content 1fr;
-    gap: 3px 10px;
+    gap: 4px 12px;
     margin: 0;
   }
   dt {
@@ -143,16 +143,16 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
     gap: 8px;
-    margin-top: 10px;
+    margin-top: 12px;
   }
   .option {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: 6px;
-    padding: 10px;
+    padding: 12px;
     border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border-radius: var(--radius-surface);
     background: var(--card);
   }
   h5 {

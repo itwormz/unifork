@@ -40,7 +40,7 @@
     height: 32px;
     padding: 0 16px;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     background: var(--seg);
     color: var(--text);
     font: inherit;

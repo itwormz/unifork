@@ -42,8 +42,8 @@
 
 <style>
   .overlap {
-    padding: 10px 12px;
-    border-radius: var(--radius);
+    padding: 12px;
+    border-radius: var(--radius-surface);
     background: var(--warn-card);
     font-size: 13px;
   }
@@ -58,7 +58,7 @@
   dl {
     display: grid;
     grid-template-columns: max-content 1fr;
-    gap: 3px 10px;
+    gap: 4px 12px;
     margin: 0;
   }
   dt {

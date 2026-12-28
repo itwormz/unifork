@@ -252,7 +252,7 @@
     gap: 4px;
     padding: 6px 8px;
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: var(--radius-item);
     font-size: 13px;
   }
   li.held {
