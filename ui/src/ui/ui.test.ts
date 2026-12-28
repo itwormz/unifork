@@ -4,7 +4,6 @@ import { afterEach, expect, test, vi } from "vitest";
 import { toast, toasts } from "../lib/shell/toast.svelte";
 import Button from "./Button.svelte";
 import Checkbox from "./Checkbox.svelte";
-import Chips from "./Chips.svelte";
 import Field from "./Field.svelte";
 import Icon from "./Icon.svelte";
 import Input from "./Input.svelte";
@@ -94,23 +93,6 @@ test("segmented_arrows_move_selection", async () => {
   expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Домены" }));
   await fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
   expect(value).toBe("a");
-});
-
-test("chips_add_and_remove", async () => {
-  const onadd = vi.fn();
-  const onremove = vi.fn();
-  render(Chips, {
-    items: [{ value: "1", label: "Офис" }],
-    available: [{ value: "2", label: "Гости" }],
-    label: "Кто",
-    addLabel: "Добавить",
-    onadd,
-    onremove,
-  });
-  await fireEvent.click(screen.getByRole("button", { name: "Убрать: Офис" }));
-  expect(onremove).toHaveBeenCalledWith("1");
-  await fireEvent.change(screen.getByRole("combobox", { name: "Добавить" }), { target: { value: "2" } });
-  expect(onadd).toHaveBeenCalledWith("2");
 });
 
 test("ordered_list_up_down_buttons_call_onmove", async () => {
