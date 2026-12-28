@@ -1,8 +1,11 @@
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { model as fixture } from "../../tests/fixtures/model";
+import { tick } from "svelte";
 import App from "../App.svelte";
+import Confirm from "../components/Confirm.svelte";
 import { guard } from "../lib/shell/guard.svelte";
+import { toast } from "../lib/shell/toast.svelte";
 import { routingLock } from "../lib/model/savelock.svelte";
 import { usedBy } from "../lib/model/usage";
 import type { EventView, ExitIpInfo, Model, Preview } from "../lib/server/types";
@@ -501,6 +504,83 @@ test("the_covered_screen_is_inert_while_a_narrow_drawer_is_open", async () => {
   await fireEvent.keyDown(window, { key: "Escape" });
   expect((container.querySelector(".column") as HTMLElement).inert).toBe(false);
 });
+
+test("a_narrow_drawer_lies_in_the_top_layer_and_a_wide_one_in_the_page", async () => {
+  vi.stubGlobal("innerWidth", 600);
+  const { container } = await mount();
+  const slot = container.querySelector<HTMLElement>(".slot")!;
+  expect(slot.hasAttribute("popover")).toBe(false);
+  await fireEvent.click(face(container, "group:1"));
+  // Over the page without a z-index.
+  expect(slot.getAttribute("popover")).toBe("manual");
+  expect(slot.dataset.shown).toBe("");
+  expect(container.querySelector(".slot")).toBe(slot);
+  // A toast shows in it, above it, not under it on the covered page.
+  const dismiss = toast("Готово");
+  try {
+    await tick();
+    expect(slot.contains(screen.getByText("Готово"))).toBe(true);
+  } finally {
+    dismiss();
+  }
+  await fireEvent.keyDown(window, { key: "Escape" });
+  expect(slot.hasAttribute("popover")).toBe(false);
+  // A wide screen keeps the drawer in the page, beside the map.
+  vi.stubGlobal("innerWidth", 1200);
+  window.dispatchEvent(new Event("resize"));
+  await fireEvent.click(face(container, "group:1"));
+  expect(slot.hasAttribute("popover")).toBe(false);
+});
+
+test("a_screen_turned_across_900_px_keeps_the_drawer_and_its_toasts_follow", async () => {
+  vi.stubGlobal("innerWidth", 600);
+  const { container } = await mount();
+  const slot = container.querySelector<HTMLElement>(".slot")!;
+  const region = () => within(slot).getByRole("status", { hidden: true });
+  await fireEvent.click(face(container, "group:1"));
+  expect(region().dataset.shown).toBe("");
+  // Closed, its toast region closes too, to open above the drawer the next time.
+  await fireEvent.keyDown(window, { key: "Escape" });
+  expect(region().dataset.shown).toBeUndefined();
+  await fireEvent.click(face(container, "group:1"));
+  expect(region().dataset.shown).toBe("");
+  const aside = slot.querySelector("aside");
+  // Turned wide, the drawer is the same element, in the page, and toasts go back to the page.
+  vi.stubGlobal("innerWidth", 1200);
+  window.dispatchEvent(new Event("resize"));
+  await tick();
+  expect(slot.querySelector("aside")).toBe(aside);
+  expect(slot.hasAttribute("popover")).toBe(false);
+  const dismiss = toast("Готово");
+  try {
+    await tick();
+    expect(slot.contains(screen.getByText("Готово"))).toBe(false);
+  } finally {
+    dismiss();
+  }
+  vi.stubGlobal("innerWidth", 600);
+  window.dispatchEvent(new Event("resize"));
+  await tick();
+  expect(slot.querySelector("aside")).toBe(aside);
+  expect(slot.getAttribute("popover")).toBe("manual");
+});
+
+test("a_screen_turned_narrow_under_a_confirm_keeps_the_confirm_on_top", async () => {
+  const { container } = await mount();
+  const slot = container.querySelector<HTMLElement>(".slot")!;
+  await fireEvent.click(face(container, "group:1"));
+  const confirm = render(Confirm, { title: "Удалить?", lines: [], confirmLabel: "Удалить", onconfirm: vi.fn(), oncancel: vi.fn() });
+  vi.stubGlobal("innerWidth", 600);
+  window.dispatchEvent(new Event("resize"));
+  await tick();
+  // The drawer waits: risen now, it would cover the dialog that was opened before it.
+  expect(slot.getAttribute("popover")).toBe("manual");
+  expect(slot.dataset.shown).toBeUndefined();
+  confirm.unmount();
+  await tick();
+  expect(slot.dataset.shown).toBe("");
+});
+
 
 test("apply_opens_changes_drawer_without_tabs", async () => {
   await mount();

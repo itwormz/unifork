@@ -25,6 +25,7 @@
   import { hasLink } from "./drawer/subject";
   import StatusLine from "./components/StatusLine.svelte";
   import { SpaghettiMode } from "./lib/shell/spaghetti.svelte";
+  import { dialogs } from "./lib/shell/toast.svelte";
   import SpaghettiChip from "./components/SpaghettiChip.svelte";
   import TopBar from "./components/TopBar.svelte";
 
@@ -147,6 +148,26 @@
   });
   // On a narrow screen the drawer covers the screen: what is under it takes no focus or clicks.
   let narrowScreen = $state(narrow());
+  // Covering the screen, the drawer lies in the browser's top layer, above anything on the page, and takes the
+  // page's toasts. It stays the same element on both widths: a screen turned across 900 px keeps unsaved edits in it.
+  let slot = $state<HTMLElement>();
+  const over = Symbol("narrow drawer");
+  const overlay = $derived(narrowScreen && drawer !== null && model !== null);
+  // The top layer stacks in the order things open: a dialog already open (a screen turned narrow under a
+  // Confirm) stays above, and the drawer rises once it closes.
+  let raised = $state(false);
+  $effect(() => {
+    if (!overlay) raised = false;
+    else if (!raised && slot && dialogs.length === 0) {
+      slot.showPopover();
+      raised = true;
+    }
+  });
+  $effect(() => {
+    if (!raised) return;
+    untrack(() => dialogs.push(over));
+    return () => untrack(() => dialogs.splice(dialogs.indexOf(over), 1));
+  });
 
   /** What the map shows as selected comes from the drawer (S3). */
   const selected = $derived.by((): Selection | null => {
@@ -289,6 +310,8 @@
   <div
     class="slot"
     class:open={drawer !== null && model !== null}
+    bind:this={slot}
+    popover={overlay ? "manual" : undefined}
     inert={drawer === null && kept !== null}
     ontransitionend={(e) => {
       if (e.target !== e.currentTarget || e.propertyName !== "width") return;
@@ -309,6 +332,7 @@
         onchanged={refresh}
       />
     {/if}
+    <Toasts owner={over} />
   </div>
 </div>
 <Toasts />
@@ -352,9 +376,12 @@
   @media (max-width: 900px) {
     .slot {
       position: fixed;
-      top: 0;
-      right: 0;
-      z-index: 26;
+      inset: 0 0 auto auto;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
       transition: none;
     }
     .slot.open {

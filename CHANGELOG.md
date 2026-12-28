@@ -14,6 +14,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - A list that opens from a field, such as the device list in the router settings, opens above the field when there is no room below it, instead of running off the screen.
 - Escape in the list of decisions in the top bar closes only the list; the open panel of an object stays.
 - On a phone, the menu of sections keeps the keyboard inside it while it is open, and screen readers no longer reach the page under it.
+- On a phone, a message that appears while the panel of an object is open shows above the panel instead of under it.
 
 ### Refactored
 
