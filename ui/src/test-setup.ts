@@ -15,6 +15,17 @@ if (!popoverProto.showPopover) {
     delete this.dataset.shown;
   };
 }
+// jsdom does not measure, so nothing ever resizes.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
+// jsdom hides every popover, open or not: a shown one is visible, as in a browser.
+const shownPopover = document.createElement("style");
+shownPopover.textContent = "[popover][data-shown] { display: block; }";
+document.head.append(shownPopover);
 
 // jsdom has no modal dialogs: open and close by the `open` attribute, as browsers do.
 const dialogProto: Partial<HTMLDialogElement> = HTMLDialogElement.prototype;
