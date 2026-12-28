@@ -5,6 +5,9 @@ export const TOAST_MS = 3000;
 
 export const toasts: { id: number; text: string }[] = $state([]);
 
+/** Modal dialogs open now, the top one last. The page under a modal dialog is inert, so toasts show inside the top one. */
+export const dialogs: symbol[] = $state([]);
+
 let next = 0;
 
 /** Shows `text` for three seconds by default. */

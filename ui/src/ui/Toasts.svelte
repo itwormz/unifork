@@ -1,23 +1,47 @@
 <script lang="ts">
-  import { toasts } from "../lib/shell/toast.svelte";
+  import { dialogs, toasts } from "../lib/shell/toast.svelte";
+
+  interface Props {
+    /** The dialog this region sits in; none on the page. Only the region of the top dialog, or of the page when none is open, shows toasts. */
+    owner?: symbol;
+  }
+  let { owner }: Props = $props();
+
+  let region: HTMLDivElement;
+  let open = false;
+  const top = $derived(owner ? dialogs.at(-1) === owner : dialogs.length === 0);
+  const shown = $derived(top ? toasts : []);
+
+  // The region opens once and stays open, empty and see-through, so screen readers know the live
+  // region before a message arrives. A dialog's region opens when the dialog is up, to lie above it.
+  $effect(() => {
+    if (open || (owner && !dialogs.includes(owner))) return;
+    region.showPopover();
+    open = true;
+  });
 </script>
 
-<div class="toasts" role="status" aria-live="polite">
-  {#each toasts as item (item.id)}<div class="toast">{item.text}</div>{/each}
+<div class="toasts" role="status" aria-live="polite" popover="manual" bind:this={region}>
+  {#each shown as item (item.id)}<div class="toast">{item.text}</div>{/each}
 </div>
 
 <style>
   .toasts {
-    position: fixed;
-    left: 50%;
-    bottom: 16px;
-    transform: translateX(-50%);
-    display: flex;
+    inset: auto 0 16px;
+    width: fit-content;
+    max-width: calc(100% - 32px);
+    margin: 0 auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    overflow: visible;
     flex-direction: column;
     gap: 6px;
     align-items: center;
     pointer-events: none;
-    z-index: 100;
+  }
+  .toasts:popover-open {
+    display: flex;
   }
   .toast {
     padding: 8px 16px;

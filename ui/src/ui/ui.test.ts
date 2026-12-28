@@ -163,6 +163,23 @@ test("toast_disappears_after_3s", async () => {
   await tick();
 });
 
+test("toasts_open_in_the_top_layer", () => {
+  render(Toasts);
+  // jsdom does not know that an open popover is visible.
+  const region = screen.getByRole("status", { hidden: true });
+  // A popover sits in the top layer, above the drawer, without a z-index. It opens before any message,
+  // so screen readers know the live region when the first one arrives.
+  expect(region.getAttribute("popover")).toBe("manual");
+  expect(region.dataset.shown).toBe("");
+  const dismiss = toast("Сохранено");
+  try {
+    flushSync();
+    expect(region.textContent).toBe("Сохранено");
+  } finally {
+    dismiss();
+  }
+});
+
 test("icon_has_no_title_and_is_aria_hidden", () => {
   const { container } = render(Icon, { name: "map" });
   const svg = container.querySelector("svg")!;
