@@ -16,6 +16,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- On a phone, Escape on the tabs of a panel no longer raises an error in the browser.
 - Checkboxes, the hint icons beside field names, the links that show more items or open an object from a panel, and the links on the About screen are at least 24 px to tap, so they are easier to hit with a finger. Rows of checkboxes and these links are a few pixels further apart, and a checkbox stays by the first line of its words when they wrap.
 - A message that appears while a confirmation is open shows inside it, instead of under the dimmed page where screen readers could not reach it.
 - Short messages appear at the top of the screen, under the top bar, so they no longer cover the Save button of a panel on a phone, and on a phone they use the full width before they wrap.
