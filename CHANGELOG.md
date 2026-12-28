@@ -16,6 +16,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- On a phone, a confirmation such as "Discard changes?" opens above the panel of an object instead of under it, and the keyboard goes back to the button that asked when it closes.
+- On a phone, the top bar fits the screen: Cancel and Apply no longer push every screen sideways, and what does not fit moves to a second row.
 - On a phone, Escape on the tabs of a panel no longer raises an error in the browser.
 - Checkboxes, the hint icons beside field names, the links that show more items or open an object from a panel, and the links on the About screen are at least 24 px to tap, so they are easier to hit with a finger. Rows of checkboxes and these links are a few pixels further apart, and a checkbox stays by the first line of its words when they wrap.
 - A message that appears while a confirmation is open shows inside it, instead of under the dimmed page where screen readers could not reach it.
