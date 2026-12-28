@@ -63,7 +63,7 @@ test("a_toast_shows_inside_an_open_dialog", async () => {
   render(Confirm, props());
   await tick();
   const dialog = screen.getByRole("dialog");
-  expect(within(dialog).getByRole("status", { hidden: true }).dataset.shown).toBe("");
+  expect(within(dialog).getByRole("status").dataset.shown).toBe("");
   const dismiss = toast("Готово");
   try {
     flushSync();

@@ -16,6 +16,8 @@ import Section from "./Section.svelte";
 import Tabs from "./Tabs.svelte";
 import Textarea from "./Textarea.svelte";
 import Toasts from "./Toasts.svelte";
+import Combobox from "./Combobox.svelte";
+import Popover from "./Popover.svelte";
 
 const text = (s: string) => createRawSnippet(() => ({ render: () => `<span>${s}</span>` }));
 
@@ -165,8 +167,7 @@ test("toast_disappears_after_3s", async () => {
 
 test("toasts_open_in_the_top_layer", () => {
   render(Toasts);
-  // jsdom does not know that an open popover is visible.
-  const region = screen.getByRole("status", { hidden: true });
+  const region = screen.getByRole("status");
   // A popover sits in the top layer, above the drawer, without a z-index. It opens before any message,
   // so screen readers know the live region when the first one arrives.
   expect(region.getAttribute("popover")).toBe("manual");
@@ -178,6 +179,60 @@ test("toasts_open_in_the_top_layer", () => {
   } finally {
     dismiss();
   }
+});
+
+test("popover_hangs_from_its_anchor_inside_the_window", () => {
+  // A phone 390 px wide, a panel 300 × 100.
+  Object.defineProperty(document.documentElement, "clientWidth", { value: 390, configurable: true });
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(300);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
+  const anchor = document.createElement("button");
+  const at = (left: number, top: number) => (anchor.getBoundingClientRect = () => new DOMRect(left, top, 30, 30));
+  const children = createRawSnippet(() => ({ render: () => "<p>Список</p>" }));
+  const panel = () => screen.getByText("Список").parentElement!;
+  const placed = () => {
+    const { left, top, bottom, width, maxHeight } = panel().style;
+    return { left, top, bottom, width, maxHeight };
+  };
+  try {
+    // A button near the right edge: right edges together would put it at 100, past the window; it stops 8 px from the edge.
+    at(370, 10);
+    let shown = render(Popover, { props: { anchor, align: "end", children } });
+    // In the top layer, without a z-index.
+    expect(panel().getAttribute("popover")).toBe("manual");
+    expect(panel().dataset.shown).toBe("");
+    expect(placed()).toEqual({ left: "82px", top: "44px", bottom: "auto", width: "", maxHeight: `${innerHeight - 52}px` });
+    shown.unmount();
+
+    // A field near the bottom of the window, 58 px of room under it: the list opens above, as wide as the field,
+    // held by its bottom edge so that it stays at the field when typing shortens it.
+    at(20, innerHeight - 100);
+    shown = render(Popover, { props: { anchor, align: "fill", children } });
+    const above = { left: "20px", top: "auto", bottom: "104px", width: "30px", maxHeight: `${innerHeight - 112}px` };
+    expect(placed()).toEqual(above);
+    // Typed down to 10 px it would fit below now, but it stays where it opened.
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(10);
+    window.dispatchEvent(new Event("resize"));
+    expect(placed()).toEqual(above);
+    shown.unmount();
+
+    // Room on neither side: the larger one, and the panel scrolls within it instead of running off the window.
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(innerHeight);
+    at(20, 300);
+    render(Popover, { props: { anchor, align: "fill", children } });
+    expect(placed()).toEqual({ left: "20px", top: "334px", bottom: "auto", width: "30px", maxHeight: `${innerHeight - 342}px` });
+  } finally {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(document.documentElement, "clientWidth");
+  }
+});
+
+test("combobox_list_opens_in_the_top_layer", async () => {
+  const options = [{ value: "a", label: "Ноутбук" }];
+  render(Combobox, { value: "a", options, filter: () => true, empty: () => "" });
+  await fireEvent.click(screen.getByRole("combobox"));
+  // A popover lies above the drawer and outside its scroll, without a z-index.
+  expect(screen.getByRole("listbox").closest<HTMLElement>("[popover]")?.dataset.shown).toBe("");
 });
 
 test("icon_has_no_title_and_is_aria_hidden", () => {

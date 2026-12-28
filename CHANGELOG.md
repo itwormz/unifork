@@ -11,6 +11,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 - A message that appears while a confirmation is open shows inside it, instead of under the dimmed page where screen readers could not reach it.
 - On a phone, a message at the bottom of the screen uses the full width before it wraps.
+- A list that opens from a field, such as the device list in the router settings, opens above the field when there is no room below it, instead of running off the screen.
 
 ### Refactored
 

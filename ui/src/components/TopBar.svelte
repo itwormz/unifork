@@ -4,6 +4,7 @@
   import * as realApi from "../lib/server/api";
   import Button from "../ui/Button.svelte";
   import Icon from "../ui/Icon.svelte";
+  import Popover from "../ui/Popover.svelte";
   import StatusPill from "../ui/StatusPill.svelte";
   import { modals } from "../lib/shell/modals";
   import { toast } from "../lib/shell/toast.svelte";
@@ -108,7 +109,8 @@
           class="short">{decisions.length}</span
         >
       </button>
-      {#if listOpen}
+      {#if listOpen && toggle}
+        <Popover anchor={toggle} align="end">
         <ul class="list">
           {#each decisions as item (item.key)}
             <li>
@@ -126,6 +128,7 @@
             </li>
           {/each}
         </ul>
+        </Popover>
       {/if}
     </div>
   {/if}
@@ -168,7 +171,6 @@
     flex: 1;
   }
   .decisions {
-    position: relative;
     flex: none;
   }
   .need {
@@ -188,18 +190,14 @@
     display: none;
   }
   .list {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 0;
-    z-index: 20;
     width: 300px;
+    max-width: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
     margin: 0;
     padding: 6px;
     list-style: none;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-surface);
-    background: var(--card);
-    box-shadow: var(--shadow-menu);
   }
   .list button {
     display: block;
