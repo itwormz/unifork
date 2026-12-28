@@ -2,6 +2,7 @@
   import { t } from "../lib/i18n";
   import { matches, nodeKey, shownOpen, tree } from "../lib/forms/tree";
   import type { Model } from "../lib/server/types";
+  import Checkbox from "../ui/Checkbox.svelte";
   import Field from "../ui/Field.svelte";
   import Input from "../ui/Input.svelte";
 
@@ -53,31 +54,31 @@
         </button>
         {#if node.network}
           {@const net = node.network}
-          <input
-            type="checkbox"
-            aria-label={`${net.name}${net.subnet ? ` · ${net.subnet}` : ""}`}
+          <Checkbox
+            hideLabel
+            label={`${net.name}${net.subnet ? ` · ${net.subnet}` : ""}`}
             checked={whole}
             {disabled}
-            onchange={(e) => onnetwork(net.id, e.currentTarget.checked)}
+            onchange={(e) => onnetwork(net.id, (e.currentTarget as HTMLInputElement).checked)}
           />
         {/if}
       </div>
       {#if open}
         <ul>
           {#each node.devices.filter((c) => matches(c, query)) as c (c.mac)}
-            <li class:grey={whole}>
-              <label class="check">
-                <input
-                  type="checkbox"
-                  checked={whole || devices.includes(c.mac)}
-                  disabled={disabled || whole}
-                  onchange={(e) => ondevice(c.mac, e.currentTarget.checked)}
-                />
-                <span class="dot" class:on={c.online} title={c.online ? t("group.online") : t("group.offline")}></span>
-                <span>{c.name || c.mac}</span>
-                <span class="muted">{c.ip ? `${c.ip} · ${c.mac}` : c.mac}</span>
-                {#if whole}<span class="muted">{t("group.inNetwork")}</span>{/if}
-              </label>
+            <li>
+              <Checkbox
+                checked={whole || devices.includes(c.mac)}
+                disabled={disabled || whole}
+                onchange={(e) => ondevice(c.mac, (e.currentTarget as HTMLInputElement).checked)}
+              >
+                <span class="device">
+                  <span class="dot" class:on={c.online} title={c.online ? t("group.online") : t("group.offline")}></span>
+                  <span>{c.name || c.mac}</span>
+                  <span class="muted">{c.ip ? `${c.ip} · ${c.mac}` : c.mac}</span>
+                  {#if whole}<span class="muted">{t("group.inNetwork")}</span>{/if}
+                </span>
+              </Checkbox>
             </li>
           {/each}
         </ul>
@@ -86,10 +87,7 @@
   {/each}
 
   {#each gone as id (id)}
-    <label class="check">
-      <input type="checkbox" checked {disabled} onchange={(e) => onnetwork(id, e.currentTarget.checked)} />
-      {id}
-    </label>
+    <Checkbox label={id} checked {disabled} onchange={(e) => onnetwork(id, (e.currentTarget as HTMLInputElement).checked)} />
   {/each}
   {#if searching && visible.length === 0}<p class="muted">{t("group.noMatches")}</p>{/if}
 </div>
@@ -128,13 +126,10 @@
     flex-direction: column;
     gap: 4px;
   }
-  .check {
+  .device {
     display: flex;
     align-items: center;
     gap: 8px;
-  }
-  .grey {
-    color: var(--muted);
   }
   .muted {
     color: var(--muted);

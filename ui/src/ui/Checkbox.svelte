@@ -1,22 +1,32 @@
 <script lang="ts">
-  interface Props {
+  import type { Snippet } from "svelte";
+
+  /** What names the box: words beside it, the same words for a screen reader only, or richer content beside it. */
+  type Name =
+    | { label: string; hint?: string; hideLabel?: false; children?: never }
+    /** The row around the box already says what it is for: the box stands alone, still big enough to tap. */
+    | { label: string; hideLabel: true; hint?: never; children?: never }
+    | { children: Snippet; label?: never; hint?: never; hideLabel?: never };
+  type Props = Name & {
     checked: boolean;
-    label: string;
-    hint?: string;
     disabled?: boolean;
     onchange?: (e: Event) => void;
     /** For a box the page asks about first: `preventDefault()` leaves it as it was. */
     onclick?: (e: MouseEvent) => void;
   }
-  let { checked = $bindable(), label, hint, disabled = false, onchange, onclick }: Props = $props();
+  let { checked = $bindable(), label, hint, hideLabel = false, children, disabled = false, onchange, onclick }: Props = $props();
 </script>
 
-<label class:disabled>
-  <input type="checkbox" bind:checked {disabled} {onchange} {onclick} />
-  <span class="text">
-    {label}
-    {#if hint}<small>{hint}</small>{/if}
-  </span>
+<label class:bare={hideLabel}>
+  <input type="checkbox" aria-label={hideLabel ? label : undefined} bind:checked {disabled} {onchange} {onclick} />
+  {#if children}
+    {@render children()}
+  {:else if !hideLabel}
+    <span class="text">
+      {label}
+      {#if hint}<small>{hint}</small>{/if}
+    </span>
+  {/if}
 </label>
 
 <style>
@@ -27,9 +37,20 @@
     color: var(--text);
     cursor: pointer;
   }
-  label.disabled {
+  /* Disabled by its own flag or by a fieldset around it. */
+  label:has(input:disabled) {
     opacity: 0.5;
     cursor: default;
+  }
+  .bare {
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    min-height: 24px;
+  }
+  .bare input {
+    margin: 0;
   }
   input {
     appearance: none;

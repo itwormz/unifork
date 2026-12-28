@@ -341,6 +341,27 @@ test("button_busy_submit_does_not_submit_the_form", async () => {
   form.remove();
 });
 
+test("checkbox_without_words_keeps_its_name_and_room_to_tap", () => {
+  const { container } = render(Checkbox, { checked: false, label: "LAN · 192.0.2.0/24", hideLabel: true });
+  const box = screen.getByRole("checkbox", { name: "LAN · 192.0.2.0/24" });
+  expect([container.textContent?.trim(), box.closest("label")?.classList.contains("bare")]).toEqual(["", true]);
+});
+
+test("checkbox_shows_richer_content_and_is_named_by_it", async () => {
+  const onchange = vi.fn();
+  render(Checkbox, { checked: false, children: text("Pixel 198.51.100.5"), onchange });
+  await fireEvent.click(screen.getByText("Pixel 198.51.100.5"));
+  expect([screen.getByRole("checkbox", { name: "Pixel 198.51.100.5" }).getAttribute("aria-label"), onchange.mock.calls.length]).toEqual([null, 1]);
+});
+
+test("input_takes_a_name_a_time_and_bounds_for_a_number", () => {
+  render(Input, { value: "7", type: "number", label: "Сколько хранить", min: 1, max: 365 });
+  const keep = screen.getByRole("spinbutton", { name: "Сколько хранить" });
+  expect([keep.getAttribute("min"), keep.getAttribute("max")]).toEqual(["1", "365"]);
+  render(Input, { value: "03:00", type: "time", label: "Время (UTC)" });
+  expect((screen.getByLabelText("Время (UTC)") as HTMLInputElement).type).toBe("time");
+});
+
 test("input_number_binds_string", async () => {
   let value = "1";
   render(Input, { type: "number", get value() { return value; }, set value(v) { value = v; } });
