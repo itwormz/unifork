@@ -94,32 +94,44 @@ test("apply_button_keeps_place_at_zero", async () => {
 });
 
 /** What a browser does for Enter (on keydown) and Space (on keyup) on a button: a click. */
-test("rail_overlay_focus_escape_and_return", async () => {
+test("rail_overlay_is_a_modal_dialog_that_gives_the_focus_back", async () => {
+  vi.stubGlobal("innerWidth", 600);
   render(App);
   await vi.waitFor(() => expect(screen.getByText("Роутер на связи")).toBeTruthy());
   const menu = screen.getByRole("button", { name: "Меню" });
-  menu.focus();
+  // A click, as in Safari, leaves the button unfocused: the focus comes back to it all the same.
   await fireEvent.click(menu);
+  // A modal dialog in the top layer: the page under it is inert, Escape and a click beside it close it.
+  const overlay = (await screen.findByRole("dialog", { name: "Разделы" })) as HTMLDialogElement;
+  expect(overlay.open).toBe(true);
   await vi.waitFor(() => expect(document.activeElement?.closest("nav")).toBeTruthy());
-  await fireEvent.keyDown(window, { key: "Escape" });
-  await vi.waitFor(() => expect(document.activeElement).toBe(menu));
+  await fireEvent(overlay, new Event("cancel", { cancelable: true }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Разделы" })).toBeNull());
+  expect(document.activeElement).toBe(menu);
+  await fireEvent.click(menu);
+  // A click on the rail itself keeps it; one beside it, on the backdrop, closes it.
+  await fireEvent.click(screen.getByRole("navigation", { name: "Разделы" }));
+  expect(screen.queryByRole("dialog", { name: "Разделы" })).not.toBeNull();
+  await fireEvent.click(await screen.findByRole("dialog", { name: "Разделы" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Разделы" })).toBeNull());
 });
 
 test("rail_overlay_stays_while_a_dirty_form_refuses_the_move_and_closes_when_it_happens", async () => {
+  vi.stubGlobal("innerWidth", 600);
   render(App);
   await vi.waitFor(() => expect(screen.getByText("Роутер на связи")).toBeTruthy());
-  const menu = screen.getByRole("button", { name: "Меню" });
-  await fireEvent.click(menu);
-  const scrimShown = () => screen.queryAllByRole("button", { name: "Закрыть" }).some((b) => b.classList.contains("scrim"));
-  expect(scrimShown()).toBe(true);
+  await fireEvent.click(screen.getByRole("button", { name: "Меню" }));
+  const overlayShown = () => screen.queryByRole("dialog", { name: "Разделы" }) !== null;
+  expect(overlayShown()).toBe(true);
   guard.dirty = true;
   await fireEvent.click(screen.getByRole("link", { name: "Журнал" }));
   location.hash = "#/journal";
-  await fireEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Остаться" }));
-  expect(scrimShown()).toBe(true);
+  const ask = () => screen.findByRole("dialog", { name: "Отменить изменения?" });
+  await fireEvent.click(await within(await ask()).findByRole("button", { name: "Остаться" }));
+  expect(overlayShown()).toBe(true);
   location.hash = "#/journal";
-  await fireEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Отменить изменения" }));
-  await vi.waitFor(() => expect(scrimShown()).toBe(false));
+  await fireEvent.click(await within(await ask()).findByRole("button", { name: "Отменить изменения" }));
+  await vi.waitFor(() => expect(overlayShown()).toBe(false));
 });
 
 test("top_bar_and_logout_work_while_the_router_is_unreachable", async () => {

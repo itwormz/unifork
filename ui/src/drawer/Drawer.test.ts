@@ -496,7 +496,8 @@ test("the_covered_screen_is_inert_while_a_narrow_drawer_is_open", async () => {
   expect((container.querySelector(".column") as HTMLElement).inert).toBe(false);
   await fireEvent.click(face(container, "group:1"));
   expect((container.querySelector(".column") as HTMLElement).inert).toBe(true);
-  expect((container.querySelector(".rail") as HTMLElement).inert).toBe(true);
+  // The rail is not on a narrow page: it opens from the menu button, which is in the covered column.
+  expect(container.querySelector(".rail")).toBeNull();
   await fireEvent.keyDown(window, { key: "Escape" });
   expect((container.querySelector(".column") as HTMLElement).inert).toBe(false);
 });
