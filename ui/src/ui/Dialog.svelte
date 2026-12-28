@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
   import { modals } from "../lib/shell/modals";
+  import { dialogs } from "../lib/shell/toast.svelte";
+  import Toasts from "./Toasts.svelte";
 
   interface Props {
     /** The accessible name: the question or the dialog's title. */
@@ -12,6 +14,8 @@
   let { label, children, oncancel }: Props = $props();
 
   let dialog: HTMLDialogElement;
+  // Marks this dialog in the list of open ones, so its toast region knows when it is on top.
+  const self = Symbol("dialog");
 
   // A modal dialog opens in the browser's top layer, above the drawer and any z-index,
   // and makes the page under it inert.
@@ -19,8 +23,10 @@
     const opener = document.activeElement;
     dialog.showModal();
     modals.open++;
+    dialogs.push(self);
     return () => {
       modals.open--;
+      dialogs.splice(dialogs.indexOf(self), 1);
       // The dialog is already out of the page when this runs, so the browser has dropped
       // the focus to <body> instead of giving it back: the opener gets it, HTML or SVG.
       dialog.close();
@@ -37,6 +43,7 @@
 
 <dialog bind:this={dialog} aria-label={label} oncancel={cancel}>
   {@render children()}
+  <Toasts owner={self} />
 </dialog>
 
 <style>

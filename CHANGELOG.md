@@ -7,6 +7,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A message that appears while a confirmation is open shows inside it, instead of under the dimmed page where screen readers could not reach it.
+- On a phone, a message at the bottom of the screen uses the full width before it wraps.
+
 ### Refactored
 
 - The interface takes its spacing from one 4px grid and its corners, shadows and text sizes from named tokens. Screens look the same, except that the screen title in the top bar is one pixel larger.
