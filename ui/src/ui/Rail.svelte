@@ -45,12 +45,12 @@
     gap: 4px;
     width: 52px;
     height: 100%;
-    padding: 10px 0;
+    padding: 12px 0;
     background: var(--rail);
     border-right: 1px solid var(--line);
   }
   img {
-    margin-bottom: 10px;
+    margin-bottom: 12px;
   }
   @media (prefers-reduced-motion: no-preference) {
     img[data-spaghetti] { animation: spin 600ms; }
@@ -62,7 +62,7 @@
     place-items: center;
     width: 36px;
     height: 36px;
-    border-radius: 6px;
+    border-radius: var(--radius-item);
     color: var(--muted);
   }
   .new {

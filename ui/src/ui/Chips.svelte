@@ -45,8 +45,8 @@
     align-items: center;
     gap: 6px;
     min-height: 32px;
-    padding: 3px 6px;
-    border-radius: 4px;
+    padding: 2px 6px;
+    border-radius: var(--radius-field);
     background: var(--field);
   }
   .chip {
@@ -54,8 +54,8 @@
     align-items: center;
     gap: 4px;
     max-width: 100%;
-    padding: 3px 4px 3px 8px;
-    border-radius: 4px;
+    padding: 2px 4px 2px 8px;
+    border-radius: var(--radius-inner);
     background: var(--seg-on);
     color: var(--text);
     font-size: 12px;
@@ -69,7 +69,7 @@
     display: inline-flex;
     padding: 2px;
     border: 0;
-    border-radius: 3px;
+    border-radius: var(--radius-inner);
     background: transparent;
     color: var(--muted);
     cursor: pointer;

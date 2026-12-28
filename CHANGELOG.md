@@ -7,6 +7,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Refactored
+
+- The interface takes its spacing from one 4px grid and its corners and shadows from named tokens. Screens look the same.
+
 ## [0.0.7] - 2026-12-27
 
 ### Changed

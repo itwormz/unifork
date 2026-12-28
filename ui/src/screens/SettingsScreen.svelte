@@ -103,15 +103,15 @@
     align-items: center;
     height: 32px;
     padding: 0 12px;
-    border-radius: 4px;
+    border-radius: var(--radius-item);
     color: var(--text);
     text-decoration: none;
     white-space: nowrap;
   }
   .badge {
     margin-inline-start: 8px;
-    padding: 1px 5px;
-    border-radius: 4px;
+    padding: 1px 6px;
+    border-radius: var(--radius-inner);
     font-size: 11px;
     color: var(--accent);
     background: var(--seg);

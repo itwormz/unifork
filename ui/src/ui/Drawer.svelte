@@ -73,7 +73,7 @@
     display: flex;
     align-items: flex-start;
     gap: 12px;
-    padding: 14px 16px 10px;
+    padding: 16px 16px 8px;
   }
   .titles {
     flex: 1;
@@ -103,7 +103,7 @@
     display: inline-flex;
     padding: 4px;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     background: none;
     color: var(--muted);
     cursor: pointer;
@@ -126,14 +126,14 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 14px 16px;
+    padding: 16px;
     background: var(--page);
   }
   footer {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 10px 16px;
+    padding: 12px 16px;
     border-top: 1px solid var(--line);
   }
 </style>

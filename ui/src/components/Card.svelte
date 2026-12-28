@@ -67,8 +67,8 @@
     background: var(--card);
     border: 1px solid var(--line);
     border-left: 3px solid var(--stripe, var(--line));
-    border-radius: var(--radius);
-    box-shadow: 0 3px 8px #0001;
+    border-radius: var(--radius-surface);
+    box-shadow: var(--shadow-card);
     overflow-wrap: anywhere;
   }
   button {
@@ -84,14 +84,14 @@
   }
   .face {
     user-select: none;
-    padding: 8px 14px 8px 10px;
+    padding: 8px 12px;
   }
   button:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
   .ghost {
-    box-shadow: 0 10px 22px #0004;
+    box-shadow: var(--shadow-lift);
   }
   .selected {
     box-shadow: 0 0 0 2px var(--stripe, var(--accent));
@@ -122,7 +122,7 @@
   }
   small {
     display: block;
-    margin-top: 3px;
+    margin-top: 4px;
     font-size: 12px;
     color: var(--muted);
   }
@@ -134,11 +134,11 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
-    margin-top: 5px;
+    margin-top: 4px;
   }
   .badge {
     padding: 1px 6px;
-    border-radius: 4px;
+    border-radius: var(--radius-inner);
     font-size: 12px;
     font-weight: 650;
     background: var(--seg);
@@ -150,12 +150,12 @@
   .badge.alert {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 4px;
     background: var(--warn-card);
   }
   .routes {
     display: none;
-    padding: 0 12px 8px 10px;
+    padding: 0 12px 8px;
     font-size: 12px;
     color: var(--muted);
   }

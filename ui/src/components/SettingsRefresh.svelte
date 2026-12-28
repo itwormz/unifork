@@ -181,7 +181,7 @@
   .actions { justify-content: space-between; }
   .presets button, .custom {
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     background: var(--seg);
     color: var(--text);
     font: inherit;

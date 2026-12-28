@@ -85,7 +85,7 @@
     z-index: -1;
     background: var(--well);
     border: 1px solid var(--well-border);
-    border-radius: 14px;
+    border-radius: var(--board-radius);
   }
   /* Narrow screens keep the plain list. */
   @media (max-width: 900px) {
@@ -124,17 +124,17 @@
   .slot {
     box-sizing: border-box;
     border: 2px dashed var(--accent);
-    border-radius: var(--radius);
+    border-radius: var(--radius-surface);
     background: color-mix(in srgb, var(--accent) 8%, transparent);
   }
   .add {
-    padding: 8px 10px;
+    padding: 8px 12px;
     font: inherit;
     font-size: 13px;
     color: var(--muted);
     background: none;
     border: 1px dashed var(--line);
-    border-radius: var(--radius);
+    border-radius: var(--radius-surface);
     cursor: pointer;
   }
   .add:hover,

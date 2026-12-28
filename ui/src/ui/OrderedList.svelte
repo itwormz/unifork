@@ -82,8 +82,8 @@
     align-items: center;
     gap: 8px;
     height: 32px;
-    padding: 0 8px 0 10px;
-    border-radius: 4px;
+    padding: 0 8px;
+    border-radius: var(--radius-item);
     background: var(--field);
   }
   li[draggable="true"] {
@@ -141,7 +141,7 @@
     display: inline-flex;
     padding: 2px;
     border: 0;
-    border-radius: 3px;
+    border-radius: var(--radius-inner);
     background: transparent;
     color: var(--muted);
     cursor: pointer;

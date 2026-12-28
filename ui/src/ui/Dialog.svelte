@@ -48,7 +48,7 @@
     overflow-y: auto;
     scrollbar-gutter: stable;
     border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border-radius: var(--radius-surface);
     background: var(--card);
     color: var(--text);
   }

@@ -27,7 +27,7 @@
 <style>
   .flag {
     flex: none;
-    border-radius: 2px;
+    border-radius: var(--radius-flag);
     box-shadow: 0 0 0 1px var(--line);
   }
 </style>

@@ -157,7 +157,7 @@
   li:last-child { border-bottom: 1px solid var(--line); }
   .actions { gap: 0; }
   .actions a { color: var(--text-button); padding: 8px; }
-  .tag { background: var(--seg); border-radius: 4px; padding: 2px 6px; font-size: 12px; }
+  .tag { background: var(--seg); border-radius: var(--radius-inner); padding: 2px 6px; font-size: 12px; }
   .hint { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
   .error { color: var(--danger); }
 </style>

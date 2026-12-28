@@ -167,9 +167,9 @@
   input {
     width: 100%;
     height: 32px;
-    padding: 0 30px 0 10px;
+    padding: 0 32px 0 8px;
     border: 1px solid transparent;
-    border-radius: 4px;
+    border-radius: var(--radius-field);
     background: var(--field);
     color: var(--text);
     font: inherit;
@@ -209,16 +209,16 @@
     list-style: none;
     background: var(--card);
     border: 1px solid var(--line);
-    border-radius: 6px;
-    box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+    border-radius: var(--radius-surface);
+    box-shadow: var(--shadow-menu);
   }
   li[role="option"] {
     display: grid;
     grid-template-columns: 16px 1fr auto;
     column-gap: 6px;
     align-items: center;
-    padding: 5px 8px;
-    border-radius: 4px;
+    padding: 6px 8px;
+    border-radius: var(--radius-item);
     cursor: pointer;
   }
   li.first {

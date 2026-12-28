@@ -122,7 +122,7 @@
   }
   ul {
     list-style: none;
-    margin: 4px 0 4px 18px;
+    margin: 4px 0 4px 20px;
     padding: 0;
     display: flex;
     flex-direction: column;

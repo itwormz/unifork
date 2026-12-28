@@ -28,10 +28,10 @@
     align-items: center;
     gap: 8px;
     flex: none;
-    width: calc(15ch + 34px);
+    width: calc(15ch + 32px);
     height: 24px;
-    padding: 0 10px;
-    border-radius: 12px;
+    padding: 0 8px;
+    border-radius: var(--radius-full);
     background: var(--seg);
     color: var(--text);
     font-size: 12px;

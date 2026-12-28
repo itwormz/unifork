@@ -72,7 +72,7 @@
   }
   ul {
     margin: 0 0 12px;
-    padding-left: 18px;
+    padding-left: 20px;
     font-size: 14px;
   }
   .actions {

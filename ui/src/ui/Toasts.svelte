@@ -20,10 +20,10 @@
     z-index: 100;
   }
   .toast {
-    padding: 8px 14px;
-    border-radius: 6px;
+    padding: 8px 16px;
+    border-radius: var(--radius-surface);
     background: var(--seg-on);
     color: var(--text);
-    box-shadow: 0 4px 16px rgb(0 0 0 / 0.35);
+    box-shadow: var(--shadow-toast);
   }
 </style>

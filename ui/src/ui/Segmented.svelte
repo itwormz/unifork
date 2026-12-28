@@ -54,7 +54,7 @@
     display: inline-flex;
     align-self: flex-start;
     padding: 2px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     background: var(--seg);
   }
   button {
@@ -62,9 +62,9 @@
     align-items: center;
     gap: 6px;
     height: 28px;
-    padding: 0 14px;
+    padding: 0 12px;
     border: 0;
-    border-radius: 3px;
+    border-radius: var(--radius-nested);
     background: transparent;
     color: var(--muted);
     font: inherit;

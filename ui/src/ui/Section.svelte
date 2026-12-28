@@ -18,8 +18,8 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 14px 16px;
-    border-radius: 8px;
+    padding: 16px;
+    border-radius: var(--radius-surface);
     background: var(--card);
   }
   h3 {
