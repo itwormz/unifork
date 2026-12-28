@@ -146,6 +146,15 @@
   $effect(() => {
     if (model && drawer?.kind === "object" && drawer.link && !hasLink(model, drawer.link)) drawer = { ...drawer, link: undefined };
   });
+  // Toasts show under the top bar, not over its buttons: its height, two rows on a phone, goes to the page.
+  let topBar = $state<HTMLElement>();
+  $effect(() => {
+    if (!topBar) return;
+    const bar = topBar;
+    const measured = new ResizeObserver(() => document.documentElement.style.setProperty("--top-bar-height", `${bar.offsetHeight}px`));
+    measured.observe(bar);
+    return () => measured.disconnect();
+  });
   // On a narrow screen the drawer covers the screen: what is under it takes no focus or clicks.
   let narrowScreen = $state(narrow());
   // Covering the screen, the drawer lies in the browser's top layer, above anything on the page, and takes the
@@ -250,7 +259,7 @@
     </Dialog>
   {/if}
   <div class="column" inert={narrowScreen && drawer !== null}>
-    <div class="top">
+    <div class="top" bind:this={topBar}>
       <TopBar
         title={t(`rail.${route.screen}`)}
         online={!failed}

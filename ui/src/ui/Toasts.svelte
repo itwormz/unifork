@@ -30,7 +30,8 @@
 
 <style>
   .toasts {
-    inset: auto 0 16px;
+    /* At the top, under the top bar: the bottom of a form holds its buttons, and on a phone the drawer's Save. */
+    inset: calc(var(--top-bar-height, 0px) + 8px) 0 auto;
     width: fit-content;
     max-width: calc(100% - 32px);
     margin: 0 auto;
