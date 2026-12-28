@@ -13,11 +13,14 @@
   const shown = $derived(top ? toasts : []);
 
   // The region opens once and stays open, empty and see-through, so screen readers know the live
-  // region before a message arrives. A dialog's region opens when the dialog is up, to lie above it.
+  // region before a message arrives. A layer's region opens when the layer is up, to lie above it,
+  // and closes when it goes, to open above it again next time.
   $effect(() => {
-    if (open || (owner && !dialogs.includes(owner))) return;
-    region.showPopover();
-    open = true;
+    const up = !owner || dialogs.includes(owner);
+    if (up === open) return;
+    if (up) region.showPopover();
+    else region.hidePopover();
+    open = up;
   });
 </script>
 
