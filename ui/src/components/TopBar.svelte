@@ -58,6 +58,12 @@
     toggle?.focus();
     listOpen = false;
   }
+  /** Escape closes the open list and only it: handled, the map under it keeps its selection and the drawer. */
+  function escape(e: KeyboardEvent, close: () => void) {
+    if (e.key !== "Escape" || !listOpen) return;
+    e.preventDefault();
+    close();
+  }
   /** Focus leaving the list and its button closes it. */
   function leave(e: FocusEvent) {
     const box = e.currentTarget as HTMLElement;
@@ -100,8 +106,12 @@
         class="need"
         bind:this={toggle}
         aria-expanded={listOpen}
-        onclick={() => (listOpen = !listOpen)}
-        onkeydown={(e) => e.key === "Escape" && (listOpen = false)}
+        onclick={(e) => {
+          // Safari leaves a clicked button unfocused: Escape would then reach the page, not the list.
+          e.currentTarget.focus();
+          listOpen = !listOpen;
+        }}
+        onkeydown={(e) => escape(e, () => (listOpen = false))}
         aria-label={t("top.decisions", { n: decisions.length })}
         title={t("top.decisions", { n: decisions.length })}
       >
@@ -121,7 +131,7 @@
                   closeList();
                   onopen?.(item.key);
                 }}
-                onkeydown={(e) => e.key === "Escape" && closeList()}
+                onkeydown={(e) => escape(e, closeList)}
               >
                 <b>{item.title}</b><small>{t("top.decisionHandEdit")}</small>
               </button>
