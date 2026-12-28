@@ -23,3 +23,27 @@ test("confirm_keeps_tab_inside", async () => {
   await fireEvent.keyDown(cancel, { key: "Tab", shiftKey: true });
   expect(document.activeElement).toBe(confirm);
 });
+
+test("confirm_opens_as_a_modal_dialog_above_the_drawer", async () => {
+  const p = props();
+  render(Confirm, p);
+  await tick();
+  // A modal <dialog> sits in the top layer, so no panel's z-index can cover it.
+  const dialog = screen.getByRole("dialog", { name: "Удалить?" });
+  expect(dialog).toBeInstanceOf(HTMLDialogElement);
+  expect((dialog as HTMLDialogElement).open).toBe(true);
+  await fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  expect(p.oncancel).toHaveBeenCalledOnce();
+});
+
+test("confirm_gives_the_focus_back_to_its_opener", async () => {
+  const opener = document.createElement("button");
+  document.body.append(opener);
+  opener.focus();
+  const { unmount } = render(Confirm, props());
+  await tick();
+  expect(document.activeElement).not.toBe(opener);
+  unmount();
+  expect(document.activeElement).toBe(opener);
+  opener.remove();
+});

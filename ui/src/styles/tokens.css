@@ -29,6 +29,8 @@
   --well-border: light-dark(#d6d9de, #24262a);
   --inactive-line: light-dark(#7d8590, #6c747e);
   --warn-card: light-dark(#fbf1dc, #2b2619);
+  /* Behind a modal dialog. */
+  --scrim: rgb(0 0 0 / 0.5);
   --radius: 8px;
   --board-radius: 14px;
 }
