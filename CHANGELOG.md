@@ -9,7 +9,7 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ### Refactored
 
-- The interface takes its spacing from one 4px grid and its corners and shadows from named tokens. Screens look the same.
+- The interface takes its spacing from one 4px grid and its corners, shadows and text sizes from named tokens. Screens look the same, except that the screen title in the top bar is one pixel larger.
 
 ## [0.0.7] - 2026-12-27
 

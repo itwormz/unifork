@@ -68,12 +68,12 @@
 <style>
   h3 {
     margin: 0 0 8px;
-    font-size: 16px;
+    font-size: var(--text-size-lg);
   }
   ul {
     margin: 0 0 12px;
     padding-left: 20px;
-    font-size: 14px;
+    font-size: var(--text-size-md);
   }
   .actions {
     display: flex;

@@ -114,17 +114,17 @@
 <style>
   p {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   .warn {
     color: var(--warning);
   }
   .hint {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
   em {
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     font-style: normal;
     color: var(--muted);
   }
@@ -135,14 +135,14 @@
   }
   .caption {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
   .row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    font-size: 13px;
+    font-size: var(--text-size-base);
     overflow-wrap: anywhere;
   }
   .gone span {

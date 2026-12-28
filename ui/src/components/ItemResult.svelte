@@ -17,7 +17,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   .result.applied {
     color: var(--ok);

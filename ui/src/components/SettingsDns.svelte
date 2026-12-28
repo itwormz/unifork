@@ -145,7 +145,7 @@
   }
   h4 {
     margin: 4px 0 0;
-    font-size: 13px;
+    font-size: var(--text-size-base);
     font-weight: 600;
   }
   ul {

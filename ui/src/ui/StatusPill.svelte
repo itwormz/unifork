@@ -34,7 +34,7 @@
     border-radius: var(--radius-full);
     background: var(--seg);
     color: var(--text);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     white-space: nowrap;
   }
   .dot {

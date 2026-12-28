@@ -112,7 +112,7 @@
   p,
   ul {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   ul {
     padding: 0;

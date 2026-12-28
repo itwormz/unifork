@@ -93,7 +93,7 @@
 <style>
   p {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   .group {
     display: flex;
@@ -102,7 +102,7 @@
   }
   h4 {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     font-weight: 600;
     color: var(--muted);
   }
@@ -112,7 +112,7 @@
   }
   .muted {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
   .link {
     align-self: flex-start;
@@ -120,7 +120,7 @@
     border: 0;
     background: none;
     color: var(--focus);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     cursor: pointer;
   }
   .link:hover {

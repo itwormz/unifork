@@ -71,7 +71,7 @@
     border-radius: 50%;
     background: var(--seg-on);
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--text-size-md);
     font-weight: 600;
   }
   .who {
@@ -87,7 +87,7 @@
   }
   .role {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
   form {
     display: flex;
@@ -101,6 +101,6 @@
     gap: 8px 16px;
   }
   .label {
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
 </style>

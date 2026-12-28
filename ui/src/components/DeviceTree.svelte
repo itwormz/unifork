@@ -99,7 +99,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    font-size: 14px;
+    font-size: var(--text-size-md);
   }
   .head {
     display: flex;
@@ -138,7 +138,7 @@
   }
   .muted {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
   .dot {
     width: 8px;

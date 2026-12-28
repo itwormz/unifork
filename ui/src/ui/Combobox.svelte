@@ -248,7 +248,7 @@
   }
   .sub {
     grid-column: 2 / 4;
-    font-size: 11px;
+    font-size: var(--text-size-xs);
     color: var(--muted);
     font-family: var(--mono, ui-monospace, monospace);
   }

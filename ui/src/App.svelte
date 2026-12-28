@@ -393,6 +393,6 @@
     padding: 8px 16px;
     color: var(--warning);
     border-bottom: 1px solid var(--line);
-    font-size: 14px;
+    font-size: var(--text-size-md);
   }
 </style>

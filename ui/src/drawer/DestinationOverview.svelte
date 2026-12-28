@@ -194,11 +194,11 @@
 <style>
   p {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   .hint {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
   .error {
     color: var(--danger);
@@ -224,7 +224,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   .name.highlight {
     color: var(--focus);

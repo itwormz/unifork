@@ -79,7 +79,7 @@
     background: none;
     color: var(--focus);
     font: inherit;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     cursor: pointer;
   }
   .link:hover {

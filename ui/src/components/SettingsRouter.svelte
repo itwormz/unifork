@@ -186,6 +186,6 @@
     margin: 0;
     min-height: 1.2em;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
 </style>

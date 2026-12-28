@@ -29,6 +29,14 @@
   --well-border: light-dark(#d6d9de, #24262a);
   --inactive-line: light-dark(#7d8590, #6c747e);
   --warn-card: light-dark(#fbf1dc, #2b2619);
+  /* Text sizes, a scale rather than roles. The page sets the line height (1.4) once and text inherits it. */
+  --text-size-xs: 11px; /* counter, badge, sub-label */
+  --text-size-sm: 12px; /* caption, hint, label */
+  --text-size-base: 13px; /* everything else */
+  --text-size-md: 14px; /* small titles and text that stands out */
+  --text-size-lg: 16px; /* bar, drawer and dialog title */
+  --text-size-xl: 18px; /* the app name on About */
+
   /* Shape. UniFork keeps its own corners: 4px on controls, 8px on cards, menus and dialogs. */
   --radius-inner: 4px; /* checkbox, tag, badge */
   --radius-control: 4px; /* button */
@@ -80,5 +88,5 @@ body {
   margin: 0;
   background: var(--page);
   color: var(--text);
-  font: 13px/1.4 system-ui, sans-serif;
+  font: var(--text-size-base)/1.4 system-ui, sans-serif;
 }

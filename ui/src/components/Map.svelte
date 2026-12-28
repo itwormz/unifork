@@ -269,7 +269,7 @@
 <style>
   .hint {
     margin: 0 0 6px;
-    font-size: 14px;
+    font-size: var(--text-size-md);
     color: var(--danger);
   }
   .hint button {

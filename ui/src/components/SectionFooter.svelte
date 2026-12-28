@@ -30,7 +30,7 @@
     flex: 1;
     min-width: 0;
     color: var(--danger);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     overflow-wrap: anywhere;
   }
 </style>

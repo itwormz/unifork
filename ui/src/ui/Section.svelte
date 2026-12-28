@@ -24,7 +24,7 @@
   }
   h3 {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-size-base);
     font-weight: 600;
   }
 </style>

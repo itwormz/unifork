@@ -90,12 +90,12 @@
     outline: none;
   }
   h2 {
-    font-size: 16px;
+    font-size: var(--text-size-lg);
     font-weight: 600;
   }
   .subtitle {
     margin-top: 2px;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     color: var(--muted);
   }
   .close {

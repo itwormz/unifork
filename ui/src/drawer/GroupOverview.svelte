@@ -76,7 +76,7 @@
 <style>
   p {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   .error {
     color: var(--danger);

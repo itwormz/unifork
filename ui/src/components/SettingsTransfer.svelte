@@ -121,10 +121,10 @@
 {/if}
 
 <style>
-  p { margin: 0; color: var(--muted); font-size: 12px; }
+  p { margin: 0; color: var(--muted); font-size: var(--text-size-sm); }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  h4 { margin: 8px 0 4px; font-size: 13px; }
-  ul { margin: 0 0 8px; padding-inline-start: 20px; font-size: 13px; overflow-wrap: anywhere; }
-  .replace { margin-block: 0 8px; color: var(--text); font-size: 14px; }
+  h4 { margin: 8px 0 4px; font-size: var(--text-size-base); }
+  ul { margin: 0 0 8px; padding-inline-start: 20px; font-size: var(--text-size-base); overflow-wrap: anywhere; }
+  .replace { margin-block: 0 8px; color: var(--text); font-size: var(--text-size-md); }
   .error { color: var(--danger); }
 </style>
