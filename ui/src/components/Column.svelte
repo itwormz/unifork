@@ -3,6 +3,7 @@
   import type { Column } from "../lib/model/model";
   import { t } from "../lib/i18n";
   import type { CardView } from "../lib/model/model";
+  import IconButton from "../ui/IconButton.svelte";
   import Card from "./Card.svelte";
 
   interface Props {
@@ -39,7 +40,7 @@
   <div class="head">
     <h2>{title}</h2>
     {#if reorderable}
-      <button type="button" class="reset" aria-label={t("map.resetColumn")} title={t("map.resetColumn")} onclick={onreset}>↺</button>
+      <span class="reset"><IconButton icon="reset" label={t("map.resetColumn")} size="sm" onclick={onreset} /></span>
     {/if}
   </div>
   {#each cards as card (card.key)}
@@ -106,20 +107,16 @@
     gap: 6px;
     margin: 0 0 2px;
   }
+  /* The tap area reaches past the heading line, so a column with the button stands as high as one without. */
+  .reset {
+    display: flex;
+    margin-block: -4px;
+  }
   h2 {
     margin: 0;
     font-size: var(--text-size-sm);
     font-weight: 650;
     color: var(--muted);
-  }
-  .reset {
-    padding: 0 6px;
-    line-height: 1.4;
-    font-size: var(--text-size-base);
-    color: var(--muted);
-    background: none;
-    border: 0;
-    cursor: pointer;
   }
   .slot {
     box-sizing: border-box;

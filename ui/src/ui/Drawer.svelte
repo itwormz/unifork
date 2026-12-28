@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import { t } from "../lib/i18n";
   import { modals } from "../lib/shell/modals";
-  import Icon from "./Icon.svelte";
+  import IconButton from "./IconButton.svelte";
   import Tabs from "./Tabs.svelte";
 
   interface Props {
@@ -42,7 +42,7 @@
       <h2 {title} tabindex="-1" bind:this={heading}>{title}</h2>
       {#if subtitle}<p class="subtitle" title={subtitle}>{subtitle}</p>{/if}
     </div>
-    <button type="button" class="close" aria-label={t("common.close")} disabled={held} onclick={onclose}><Icon name="close" /></button>
+    <IconButton icon="close" label={t("common.close")} disabled={held} onclick={onclose} />
   </header>
   {#if tabs && tab && ontab}
     <Tabs {tabs} active={tab} label={t("drawer.tabs")} onchange={ontab} idBase="drawer" />
@@ -97,26 +97,6 @@
     margin-top: 2px;
     font-size: var(--text-size-sm);
     color: var(--muted);
-  }
-  .close {
-    flex: none;
-    display: inline-flex;
-    padding: 4px;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: none;
-    color: var(--muted);
-    cursor: pointer;
-  }
-  .close:hover:not(:disabled) {
-    color: var(--text);
-  }
-  .close:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  .close:focus-visible {
-    outline: 2px solid var(--focus);
   }
   .body {
     flex: 1;

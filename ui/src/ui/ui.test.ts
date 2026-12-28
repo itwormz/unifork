@@ -17,6 +17,7 @@ import Tabs from "./Tabs.svelte";
 import Textarea from "./Textarea.svelte";
 import Toasts from "./Toasts.svelte";
 import Switch from "./Switch.svelte";
+import IconButton from "./IconButton.svelte";
 import Combobox from "./Combobox.svelte";
 import Popover from "./Popover.svelte";
 
@@ -253,6 +254,30 @@ test("switch_is_named_by_its_label_and_can_refuse_a_change", async () => {
   await fireEvent.click(screen.getByText("Проверять обновления"));
   expect([toggle.checked, onchange.mock.calls.length]).toEqual([true, 1]);
   hint.remove();
+});
+
+test("icon_button_is_named_by_its_label_and_can_be_disabled", async () => {
+  const onclick = vi.fn();
+  const { rerender } = render(IconButton, { icon: "close", label: "Убрать связь с Офис", title: "Убрать", onclick });
+  const button = screen.getByRole("button", { name: "Убрать связь с Офис" });
+  // The words appear on hover; the drawing stays out of the name.
+  expect([button.getAttribute("title"), button.getAttribute("type"), button.querySelector("svg")?.getAttribute("aria-hidden")]).toEqual(["Убрать", "button", "true"]);
+  await fireEvent.click(button);
+  expect(onclick).toHaveBeenCalledTimes(1);
+  await rerender({ disabled: true });
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("icon_button_shows_its_label_on_hover_unless_told_otherwise", () => {
+  render(IconButton, { icon: "menu", label: "Меню", size: "sm" });
+  const button = screen.getByRole("button", { name: "Меню" });
+  expect([button.getAttribute("title"), button.querySelector("svg")?.getAttribute("width")]).toEqual(["Меню", "16"]);
+});
+
+test("icon_button_in_a_row_keeps_a_fine_icon_in_a_full_size_target", () => {
+  render(IconButton, { icon: "close", label: "Убрать", iconSize: 16 });
+  const button = screen.getByRole("button", { name: "Убрать" });
+  expect([button.className.includes("md"), button.querySelector("svg")?.getAttribute("width")]).toEqual([true, "16"]);
 });
 
 test("icon_has_no_title_and_is_aria_hidden", () => {

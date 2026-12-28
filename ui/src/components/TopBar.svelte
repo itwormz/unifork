@@ -4,6 +4,7 @@
   import * as realApi from "../lib/server/api";
   import Button from "../ui/Button.svelte";
   import Icon from "../ui/Icon.svelte";
+  import IconButton from "../ui/IconButton.svelte";
   import Popover from "../ui/Popover.svelte";
   import StatusPill from "../ui/StatusPill.svelte";
   import { modals } from "../lib/shell/modals";
@@ -93,7 +94,7 @@
 
 <header>
   {#if onmenu}
-    <button type="button" class="menu" aria-label={t("top.menu")} title={t("top.menu")} onclick={(e) => onmenu(e.currentTarget)}><Icon name="menu" /></button>
+    <span class="menu"><IconButton icon="menu" label={t("top.menu")} tone="inherit" onclick={(e) => onmenu(e.currentTarget)} /></span>
   {/if}
   <h1 title={title}>{title}</h1>
   <StatusPill {online} {age} />
@@ -238,18 +239,9 @@
     min-width: calc(14ch + 32px);
     font-variant-numeric: tabular-nums;
   }
+  /* The rail stands beside the page on a wide screen, so its menu button shows on a narrow one only. */
   .menu {
     display: none;
-    place-items: center;
-    flex: none;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--text);
-    cursor: pointer;
   }
   @media (max-width: 900px) {
     /* What does not fit moves to a second row, whatever the language, and the title keeps its width. */
@@ -267,7 +259,7 @@
       margin-inline-start: auto;
     }
     .menu {
-      display: grid;
+      display: contents;
     }
     /* A phone has room for the count only; the button's name and tooltip keep the words. */
     .need .long {

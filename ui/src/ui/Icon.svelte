@@ -1,5 +1,5 @@
-<script lang="ts">
-  type Name =
+<script lang="ts" module>
+  export type Name =
     | "map"
     | "journal"
     | "settings"
@@ -15,7 +15,11 @@
     | "check"
     | "up"
     | "down"
-    | "warning";
+    | "warning"
+    | "reset";
+</script>
+
+<script lang="ts">
   interface Props {
     name: Name;
     size?: number;
@@ -44,6 +48,8 @@
     down: "M5 8l5 5l5-5",
     // A warning triangle with an exclamation mark.
     warning: "M10 3l7.5 13h-15zM10 8v4M10 14.2v.1",
+    // A circle turning back on itself, like ↺.
+    reset: "M4 10a6 6 0 1 0 1.8-4.3M5.8 2.5v3.2H9",
   };
 </script>
 
