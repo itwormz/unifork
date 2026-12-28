@@ -256,6 +256,8 @@
   dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; }
   dd, p { overflow-wrap: anywhere; }
   .links { gap: 8px 16px; }
+  /* Each link is 24 px high to tap. */
+  .links a { display: inline-flex; align-items: center; min-height: 24px; }
   .notes { white-space: pre-wrap; }
   .legal { padding: 0 16px; }
 </style>

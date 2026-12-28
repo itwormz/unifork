@@ -34,7 +34,7 @@
   <p class="note">
     {known ? t("overlap.note") : t("overlap.noteUnknown")}
     {#if onopen}
-      <LinkButton onclick={() => onopen(`destination:${other}`)}>{t("overlap.open", { name: otherName })}</LinkButton>
+      <LinkButton inline onclick={() => onopen(`destination:${other}`)}>{t("overlap.open", { name: otherName })}</LinkButton>
     {/if}
   </p>
 </section>

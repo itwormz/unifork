@@ -114,10 +114,16 @@
     flex-direction: column;
     gap: 4px;
   }
+  /* Name and address start on the first line, beside the box, however they wrap. */
   .device {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     gap: 8px;
+  }
+  .device .dot {
+    flex: none;
+    align-self: flex-start;
+    margin-top: calc((1lh - 8px) / 2);
   }
   .muted {
     color: var(--muted);
