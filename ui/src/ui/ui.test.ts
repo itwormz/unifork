@@ -16,6 +16,7 @@ import Section from "./Section.svelte";
 import Tabs from "./Tabs.svelte";
 import Textarea from "./Textarea.svelte";
 import Toasts from "./Toasts.svelte";
+import Switch from "./Switch.svelte";
 import Combobox from "./Combobox.svelte";
 import Popover from "./Popover.svelte";
 
@@ -233,6 +234,25 @@ test("combobox_list_opens_in_the_top_layer", async () => {
   await fireEvent.click(screen.getByRole("combobox"));
   // A popover lies above the drawer and outside its scroll, without a z-index.
   expect(screen.getByRole("listbox").closest<HTMLElement>("[popover]")?.dataset.shown).toBe("");
+});
+
+test("switch_is_named_by_its_label_and_can_refuse_a_change", async () => {
+  const hint = document.createElement("p");
+  hint.id = "why";
+  document.body.append(hint);
+  let refuse = true;
+  const onchange = vi.fn();
+  render(Switch, { checked: false, label: "Проверять обновления", describedby: "why", onchange, onclick: (e: MouseEvent) => refuse && e.preventDefault() });
+  const toggle = screen.getByRole<HTMLInputElement>("switch", { name: "Проверять обновления" });
+  expect(toggle.getAttribute("aria-describedby")).toBe("why");
+  // The page asks the server first: a refused click leaves it as it was.
+  await fireEvent.click(toggle);
+  expect([toggle.checked, onchange.mock.calls.length]).toEqual([false, 0]);
+  refuse = false;
+  // The words are part of it: a tap on them turns it too.
+  await fireEvent.click(screen.getByText("Проверять обновления"));
+  expect([toggle.checked, onchange.mock.calls.length]).toEqual([true, 1]);
+  hint.remove();
 });
 
 test("icon_has_no_title_and_is_aria_hidden", () => {

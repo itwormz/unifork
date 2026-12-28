@@ -8,6 +8,7 @@
   import { toast } from "../lib/shell/toast.svelte";
   import Segmented from "../ui/Segmented.svelte";
   import Section from "../ui/Section.svelte";
+  import Switch from "../ui/Switch.svelte";
   import SectionFooter from "./SectionFooter.svelte";
 
   interface Props {
@@ -70,7 +71,7 @@
 
 <Section title={t("backups.automatic")}>
   <fieldset disabled={disabled || saving}>
-    <label class="row"><input type="checkbox" role="switch" bind:checked={form.enabled} />{t("backups.enabled")}</label>
+    <Switch bind:checked={form.enabled} label={t("backups.enabled")} />
     <fieldset disabled={!form.enabled}>
       <legend>{t("backups.schedule")}</legend>
       <div class="row">
