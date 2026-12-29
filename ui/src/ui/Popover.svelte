@@ -61,7 +61,17 @@
     document.addEventListener("scroll", place, { capture: true, passive: true });
     window.visualViewport?.addEventListener("resize", place);
     window.visualViewport?.addEventListener("scroll", place);
+    // The page can also move the anchor with no scroll and no size change, a message appearing above a field:
+    // it is looked at once a frame while the panel is open.
+    let was = anchor.getBoundingClientRect();
+    let frame = requestAnimationFrame(function follow() {
+      const now = anchor.getBoundingClientRect();
+      if (now.top !== was.top || now.left !== was.left) place();
+      was = now;
+      frame = requestAnimationFrame(follow);
+    });
     return () => {
+      cancelAnimationFrame(frame);
       resized.disconnect();
       document.removeEventListener("scroll", place, { capture: true });
       window.visualViewport?.removeEventListener("resize", place);

@@ -212,6 +212,28 @@ test("popover_hangs_from_its_anchor_inside_the_window", () => {
   }
 });
 
+test("popover_follows_its_anchor_when_the_page_moves_it_without_a_scroll_or_a_resize", () => {
+  vi.useFakeTimers();
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(100);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(50);
+  const anchor = document.createElement("button");
+  let top = 100;
+  anchor.getBoundingClientRect = () => new DOMRect(20, top, 30, 30);
+  const children = createRawSnippet(() => ({ render: () => "<p>Список</p>" }));
+  try {
+    render(Popover, { props: { anchor, align: "fill", children } });
+    const panel = screen.getByText("Список").parentElement!;
+    expect(panel.style.top).toBe("134px");
+    // A message that appears above the field pushes it down: nothing scrolls and no size changes.
+    top = 140;
+    vi.advanceTimersToNextFrame();
+    expect(panel.style.top).toBe("174px");
+  } finally {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  }
+});
+
 test("combobox_list_opens_in_the_top_layer", async () => {
   const options = [{ value: "a", label: "Ноутбук" }];
   render(Combobox, { value: "a", options, filter: () => true, empty: () => "" });
