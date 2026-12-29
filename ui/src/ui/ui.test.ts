@@ -221,13 +221,18 @@ test("popover_follows_its_anchor_when_the_page_moves_it_without_a_scroll_or_a_re
   anchor.getBoundingClientRect = () => new DOMRect(20, top, 30, 30);
   const children = createRawSnippet(() => ({ render: () => "<p>Список</p>" }));
   try {
-    render(Popover, { props: { anchor, align: "fill", children } });
+    const shown = render(Popover, { props: { anchor, align: "fill", children } });
     const panel = screen.getByText("Список").parentElement!;
     expect(panel.style.top).toBe("134px");
+    // Standing still, it is not placed again.
+    panel.style.top = "";
+    vi.advanceTimersToNextFrame();
+    expect(panel.style.top).toBe("");
     // A message that appears above the field pushes it down: nothing scrolls and no size changes.
     top = 140;
     vi.advanceTimersToNextFrame();
     expect(panel.style.top).toBe("174px");
+    shown.unmount();
   } finally {
     vi.restoreAllMocks();
     vi.useRealTimers();
