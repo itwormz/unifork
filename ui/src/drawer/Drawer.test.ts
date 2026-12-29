@@ -573,11 +573,30 @@ test("a_screen_turned_narrow_under_a_confirm_keeps_the_confirm_on_top", async ()
   vi.stubGlobal("innerWidth", 600);
   window.dispatchEvent(new Event("resize"));
   await tick();
-  // The drawer waits: risen now, it would cover the dialog that was opened before it.
-  expect(slot.getAttribute("popover")).toBe("manual");
-  expect(slot.dataset.shown).toBeUndefined();
+  // The drawer waits in the page: risen now, it would cover the dialog that was opened before it.
+  expect(slot.hasAttribute("popover")).toBe(false);
   confirm.unmount();
   await tick();
+  expect(slot.getAttribute("popover")).toBe("manual");
+  expect(slot.dataset.shown).toBe("");
+});
+
+test("a_screen_turned_narrow_under_the_drawers_own_confirm_keeps_it_on_screen", async () => {
+  const { container } = await mount();
+  const slot = container.querySelector<HTMLElement>(".slot")!;
+  await fireEvent.click(face(container, "group:1"));
+  await fireEvent.click(tab("Настройки"));
+  await fireEvent.click(within(drawer()).getByRole("button", { name: "Удалить" }));
+  const dialog = screen.getByRole("dialog");
+  expect(slot.contains(dialog)).toBe(true);
+  vi.stubGlobal("innerWidth", 600);
+  window.dispatchEvent(new Event("resize"));
+  await tick();
+  // A closed popover is not drawn, and neither is a dialog inside it: the page would stay inert with nothing to press.
+  expect(getComputedStyle(slot).display).not.toBe("none");
+  await fireEvent.click(within(dialog).getByRole("button", { name: "Отмена" }));
+  await tick();
+  expect(slot.getAttribute("popover")).toBe("manual");
   expect(slot.dataset.shown).toBe("");
 });
 
