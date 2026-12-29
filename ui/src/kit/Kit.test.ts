@@ -31,3 +31,12 @@ test("kit_closes_its_popover_on_escape_with_the_focus_back_on_its_button", async
   expect(menu()).toBeNull();
   expect(document.activeElement).toBe(opener);
 });
+
+test("kit_leaves_escape_to_a_dialog_opened_over_its_popover", async () => {
+  render(Kit);
+  const menu = () => document.querySelector("[popover]:not([role=status])");
+  await fireEvent.click(screen.getByRole("button", { name: "Open a popover" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Open a dialog" }));
+  await fireEvent.keyDown(window, { key: "Escape" });
+  expect(menu()).not.toBeNull();
+});

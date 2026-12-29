@@ -157,8 +157,9 @@
   });
   // On a narrow screen the drawer covers the screen: what is under it takes no focus or clicks.
   let narrowScreen = $state(narrow());
-  // Covering the screen, the drawer lies in the browser's top layer, above anything on the page, and takes the
-  // page's toasts. It stays the same element on both widths: a screen turned across 900 px keeps unsaved edits in it.
+  // Covering the screen, the drawer lies in the browser's top layer, above anything on the page, once no dialog is
+  // open above it (below), and then takes the page's toasts. It stays the same element on both widths: a screen
+  // turned across 900 px keeps unsaved edits in it.
   let slot = $state<HTMLElement>();
   const over = Symbol("narrow drawer");
   const overlay = $derived(narrowScreen && drawer !== null && model !== null);

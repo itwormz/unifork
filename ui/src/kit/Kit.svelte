@@ -179,8 +179,9 @@
 {/if}
 <svelte:window
   onkeydown={(e) => {
-    // Escape closes the popover and the focus goes back to its button, as in the app's own lists.
-    if (e.key !== "Escape" || !menuOpen) return;
+    // Escape closes the popover and the focus goes back to its button, as in the app's own lists. A dialog opened
+    // over it takes Escape first.
+    if (e.key !== "Escape" || !menuOpen || dialogOpen) return;
     e.preventDefault();
     menuOpen = false;
     menuAnchor?.querySelector("button")?.focus();
