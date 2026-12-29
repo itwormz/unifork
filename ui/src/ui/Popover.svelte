@@ -19,12 +19,15 @@
   const EDGE = 8;
   /** Above the anchor: chosen when it opens, kept while it fits, so typing does not make it jump. */
   let up: boolean | undefined;
+  /** Where the anchor was when the panel was last placed. */
+  let placedAt: DOMRect | undefined;
 
   /** On the side of the anchor with room for it, or with more room; never past the edges of what is visible. */
   function place(e?: Event) {
     // Scrolling its own list moves nothing.
     if (e?.target instanceof Node && panel.contains(e.target)) return;
     const a = anchor.getBoundingClientRect();
+    placedAt = a;
     // The visible part of the window: an on-screen keyboard takes the bottom of it.
     const view = window.visualViewport;
     const viewTop = view?.offsetTop ?? 0;
@@ -61,7 +64,15 @@
     document.addEventListener("scroll", place, { capture: true, passive: true });
     window.visualViewport?.addEventListener("resize", place);
     window.visualViewport?.addEventListener("scroll", place);
+    // The page can also move the anchor with no scroll and no size change, a message appearing above a field:
+    // while the panel is open, it checks every frame where the anchor is.
+    let frame = requestAnimationFrame(function follow() {
+      frame = requestAnimationFrame(follow);
+      const now = anchor.getBoundingClientRect();
+      if (now.top !== placedAt?.top || now.left !== placedAt?.left) place();
+    });
     return () => {
+      cancelAnimationFrame(frame);
       resized.disconnect();
       document.removeEventListener("scroll", place, { capture: true });
       window.visualViewport?.removeEventListener("resize", place);
