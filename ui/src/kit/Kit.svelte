@@ -177,6 +177,15 @@
     </div>
   </Dialog>
 {/if}
+<svelte:window
+  onkeydown={(e) => {
+    // Escape closes the popover and the focus goes back to its button, as in the app's own lists.
+    if (e.key !== "Escape" || !menuOpen) return;
+    e.preventDefault();
+    menuOpen = false;
+    menuAnchor?.querySelector("button")?.focus();
+  }}
+/>
 {#if menuOpen && menuAnchor}
   <Popover anchor={menuAnchor} align="end">
     <div class="menu">
