@@ -5,6 +5,7 @@
   import { destinationTitle, goesLine, otherOf, whatLine, whoLine } from "../lib/model/overlaps";
   import type { Model, Overlap } from "../lib/server/types";
   import Icon from "../ui/Icon.svelte";
+  import LinkButton from "../ui/LinkButton.svelte";
 
   interface Props {
     model: Model;
@@ -33,32 +34,30 @@
   <p class="note">
     {known ? t("overlap.note") : t("overlap.noteUnknown")}
     {#if onopen}
-      <button type="button" class="link" onclick={() => onopen(`destination:${other}`)}>
-        {t("overlap.open", { name: otherName })}
-      </button>
+      <LinkButton inline onclick={() => onopen(`destination:${other}`)}>{t("overlap.open", { name: otherName })}</LinkButton>
     {/if}
   </p>
 </section>
 
 <style>
   .overlap {
-    padding: 10px 12px;
-    border-radius: var(--radius);
+    padding: 12px;
+    border-radius: var(--radius-surface);
     background: var(--warn-card);
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   h4 {
     display: flex;
     align-items: center;
     gap: 6px;
     margin: 0 0 6px;
-    font-size: 13px;
+    font-size: var(--text-size-base);
     color: var(--warning);
   }
   dl {
     display: grid;
     grid-template-columns: max-content 1fr;
-    gap: 3px 10px;
+    gap: 4px 12px;
     margin: 0;
   }
   dt {
@@ -70,18 +69,7 @@
   }
   .note {
     margin: 8px 0 0;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     color: var(--muted);
-  }
-  .link {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--focus);
-    font: inherit;
-    cursor: pointer;
-  }
-  .link:hover {
-    text-decoration: underline;
   }
 </style>

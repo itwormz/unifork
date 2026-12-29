@@ -37,10 +37,16 @@
   }
   label {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
+  /* 24 px to tap around a 15 px drawing; the margin keeps the label line as high as without it. */
   .hint {
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin: -4px;
     padding: 0;
     border: 0;
     background: transparent;
@@ -53,6 +59,6 @@
   }
   .error {
     color: var(--danger);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
 </style>

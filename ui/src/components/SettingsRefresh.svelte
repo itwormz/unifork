@@ -100,9 +100,7 @@
 <Section title={t("refresh.frequency")}>
   <div class="presets" role="group" aria-label={t("refresh.presets")}>
     {#each refreshPresets as name (name)}
-      <button type="button" aria-pressed={preset === name} disabled={saving} onclick={() => replaceForm(presetForm(name))}>
-        {t(`refresh.preset.${name}`)}
-      </button>
+      <Button pressed={preset === name} disabled={saving} onclick={() => replaceForm(presetForm(name))}>{t(`refresh.preset.${name}`)}</Button>
     {/each}
     <span class:active={preset === "custom"} class="custom" aria-current={preset === "custom" ? "true" : undefined}>{t("refresh.preset.custom")}</span>
   </div>
@@ -174,20 +172,21 @@
   .sentence { line-height: 2.5; }
   .number { display: inline-block; width: 7ch; vertical-align: middle; line-height: normal; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  p { color: var(--muted); font-size: 12px; margin: 0; }
+  p { color: var(--muted); font-size: var(--text-size-sm); margin: 0; }
   p.calculated { color: var(--accent); }
   p.error { color: var(--danger); }
   .presets, .actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   .actions { justify-content: space-between; }
-  .presets button, .custom {
-    border: 0;
-    border-radius: 4px;
+  /* Custom is no button: it shows the values match no preset, in the same shape as the presets beside it. */
+  .custom {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 16px;
+    border-radius: var(--radius-control);
     background: var(--seg);
     color: var(--text);
-    font: inherit;
-    padding: 6px 12px;
+    font-weight: 500;
   }
-  .presets button { cursor: pointer; }
-  .presets button[aria-pressed="true"], .custom.active { background: var(--seg-on); color: var(--accent); }
-  .presets button:focus-visible { outline: 2px solid var(--focus); }
+  .custom.active { background: var(--seg-on); color: var(--accent); }
 </style>

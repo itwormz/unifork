@@ -29,8 +29,33 @@
   --well-border: light-dark(#d6d9de, #24262a);
   --inactive-line: light-dark(#7d8590, #6c747e);
   --warn-card: light-dark(#fbf1dc, #2b2619);
-  --radius: 8px;
-  --board-radius: 14px;
+  /* Text sizes, a scale rather than roles. The page sets the line height (1.4) once and text inherits it. */
+  --text-size-xs: 11px; /* counter, badge, sub-label */
+  --text-size-sm: 12px; /* caption, hint, label */
+  --text-size-base: 13px; /* everything else */
+  --text-size-md: 14px; /* small titles and text that stands out */
+  --text-size-lg: 16px; /* bar, drawer and dialog title */
+  --text-size-xl: 18px; /* the app name on About */
+
+  /* Shape. UniFork keeps its own corners: 4px on controls, 8px on cards, menus and dialogs. */
+  --radius-inner: 4px; /* checkbox, tag, badge */
+  --radius-control: 4px; /* button */
+  --radius-field: 4px; /* field and select */
+  --radius-area: 4px; /* multi-line field */
+  --radius-item: 4px; /* menu or list row */
+  --radius-nested: calc(var(--radius-control) - 2px); /* a button inside a group with 2px padding */
+  --radius-surface: 8px; /* card, menu, dialog, toast */
+  --radius-switch: 999px;
+  --radius-full: 999px; /* pill, dot */
+  --radius-flag: 2px; /* a flag keeps its square corners */
+  --board-radius: 14px; /* map columns */
+
+  --shadow-card: 0 3px 8px rgb(0 0 0 / 0.067);
+  --shadow-lift: 0 10px 22px rgb(0 0 0 / 0.267); /* a card being dragged */
+  --shadow-menu: 0 6px 20px rgb(0 0 0 / 0.18);
+  --shadow-toast: 0 4px 16px rgb(0 0 0 / 0.35); /* a toast has no border, so it stands out by its shadow */
+  /* Behind a modal dialog. */
+  --scrim: rgb(0 0 0 / 0.5);
 }
 
 /* The system theme unless one is chosen: `data-theme` on <html> wins either way. */
@@ -63,5 +88,5 @@ body {
   margin: 0;
   background: var(--page);
   color: var(--text);
-  font: 13px/1.4 system-ui, sans-serif;
+  font: var(--text-size-base)/1.4 system-ui, sans-serif;
 }

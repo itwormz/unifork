@@ -1,9 +1,12 @@
-// Short messages at the bottom of the screen (spec §9): shown for 3 s, never
-// shifting the layout.
+// Short messages at the top of the screen: shown for 3 s, never shifting the
+// layout or covering a form's buttons at the bottom.
 
 export const TOAST_MS = 3000;
 
 export const toasts: { id: number; text: string }[] = $state([]);
+
+/** Layers over the page open now, the top one last: modal dialogs and the narrow drawer. The page under them is inert, so toasts show inside the top one. */
+export const dialogs: symbol[] = $state([]);
 
 let next = 0;
 

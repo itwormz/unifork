@@ -96,14 +96,14 @@
 <style>
   p {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   .warn {
     color: var(--warning);
   }
   .hint {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
   .error {
     color: var(--danger);
@@ -112,14 +112,14 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 8px 10px;
+    padding: 8px 12px;
     border: 1px solid var(--line);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
   }
   ul {
     margin: 0;
-    padding-left: 18px;
-    font-size: 13px;
+    padding-left: 20px;
+    font-size: var(--text-size-base);
     overflow-wrap: anywhere;
   }
   .values {

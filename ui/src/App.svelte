@@ -2,7 +2,6 @@
   import { setContext, tick, untrack } from "svelte";
   import { t } from "./lib/i18n";
   import { HELD } from "./lib/shell/held";
-  import { modals } from "./lib/shell/modals";
   import { routingLock } from "./lib/model/savelock.svelte";
   import { getUpdateStatus, onStorageMissing, session } from "./lib/server/api";
   import { canLeave, guard, setAsker, setHeld } from "./lib/shell/guard.svelte";
@@ -15,6 +14,7 @@
   import type { Model, UpdateStatus } from "./lib/server/types";
   import JournalScreen from "./screens/JournalScreen.svelte";
   import SettingsScreen from "./screens/SettingsScreen.svelte";
+  import Dialog from "./ui/Dialog.svelte";
   import Rail from "./ui/Rail.svelte";
   import Skeleton from "./ui/Skeleton.svelte";
   import Toasts from "./ui/Toasts.svelte";
@@ -25,6 +25,7 @@
   import { hasLink } from "./drawer/subject";
   import StatusLine from "./components/StatusLine.svelte";
   import { SpaghettiMode } from "./lib/shell/spaghetti.svelte";
+  import { dialogs } from "./lib/shell/toast.svelte";
   import SpaghettiChip from "./components/SpaghettiChip.svelte";
   import TopBar from "./components/TopBar.svelte";
 
@@ -59,35 +60,24 @@
   let railOpen = $state(false);
   let railEl = $state<HTMLElement>();
   /** The menu button that opened the rail: the focus goes back to it. */
-  let railReturn: HTMLElement | null = null;
-  let railWasOpen = false;
+  let railOpener = $state<HTMLElement>();
+  // Opened, the focus goes to the first link, past the logo. The dialog gives it back to the menu button.
   $effect(() => {
     if (railOpen) tick().then(() => railEl?.querySelector<HTMLElement>("a")?.focus());
-    else if (railWasOpen) railReturn?.focus();
-    railWasOpen = railOpen;
+  });
+  // A screen grown wide shows the rail in its place: the overlay is gone, not waiting to come back.
+  $effect(() => {
+    if (!narrowScreen) railOpen = false;
   });
   // The rail closes once the move is accepted, not when the link is pressed (a dirty form may refuse it).
   $effect(() => {
     void route.screen;
     railOpen = false;
   });
-  // The open rail overlay is a layer over the drawer: Escape closes it first.
-  $effect(() => {
-    if (!railOpen) return;
-    modals.open++;
-    return () => modals.open--;
-  });
   const spaghetti = new SpaghettiMode();
   $effect(() => {
     if (route.screen !== "map") spaghetti.reset();
   });
-
-  const onkeydown = (e: KeyboardEvent) => {
-    if (railOpen && e.key === "Escape" && !e.defaultPrevented) {
-      e.preventDefault();
-      railOpen = false;
-    }
-  };
 
   /** The one open drawer; `null` when closed. */
   let drawer = $state<DrawerState | null>(null);
@@ -156,8 +146,40 @@
   $effect(() => {
     if (model && drawer?.kind === "object" && drawer.link && !hasLink(model, drawer.link)) drawer = { ...drawer, link: undefined };
   });
+  // Toasts show under the top bar, not over its buttons: its height, two rows on a phone, goes to the page.
+  let topBar = $state<HTMLElement>();
+  $effect(() => {
+    if (!topBar) return;
+    const bar = topBar;
+    const measured = new ResizeObserver(() => document.documentElement.style.setProperty("--top-bar-height", `${bar.offsetHeight}px`));
+    measured.observe(bar);
+    return () => measured.disconnect();
+  });
   // On a narrow screen the drawer covers the screen: what is under it takes no focus or clicks.
   let narrowScreen = $state(narrow());
+  // Covering the screen, the drawer lies in the browser's top layer, above anything on the page, once no dialog is
+  // open above it (below), and then takes the page's toasts. It stays the same element on both widths: a screen
+  // turned across 900 px keeps unsaved edits in it.
+  let slot = $state<HTMLElement>();
+  const over = Symbol("narrow drawer");
+  const overlay = $derived(narrowScreen && drawer !== null && model !== null);
+  // The top layer stacks in the order things open: a dialog already open (a screen turned narrow under a
+  // Confirm) stays above, and the drawer rises once it closes. Until then it waits in the page, under the dialog:
+  // a closed popover is not drawn, and neither is a dialog of the drawer's own inside it.
+  let raised = $state(false);
+  $effect(() => {
+    if (!overlay) raised = false;
+    else if (!raised && slot && dialogs.length === 0) {
+      slot.popover = "manual";
+      slot.showPopover();
+      raised = true;
+    }
+  });
+  $effect(() => {
+    if (!raised) return;
+    untrack(() => dialogs.push(over));
+    return () => untrack(() => dialogs.splice(dialogs.indexOf(over), 1));
+  });
 
   /** What the map shows as selected comes from the drawer (S3). */
   const selected = $derived.by((): Selection | null => {
@@ -219,7 +241,7 @@
   });
 </script>
 
-<svelte:window {onkeydown} onkeydowncapture={(e) => route.screen === "map" && spaghetti.key(e)} onresize={() => (narrowScreen = narrow())} />
+<svelte:window onkeydowncapture={(e) => route.screen === "map" && spaghetti.key(e)} onresize={() => (narrowScreen = narrow())} />
 
 {#snippet extra()}
   {#if spaghetti.active}
@@ -228,14 +250,19 @@
 {/snippet}
 
 <div class="shell">
-  <div class="rail" class:open={railOpen} bind:this={railEl} inert={narrowScreen && drawer !== null}>
+  {#snippet rail()}
     <Rail screen={route.screen} spinning={spaghetti.active} onlogo={route.screen === "map" ? spaghetti.logo : undefined} updateAvailable={updates?.available} onpick={(screen) => screen === route.screen && (railOpen = false)} />
-  </div>
-  {#if railOpen}
-    <button type="button" class="scrim" aria-label={t("common.close")} tabindex="-1" onclick={() => (railOpen = false)}></button>
+  {/snippet}
+  {#if !narrowScreen}
+    <div class="rail">{@render rail()}</div>
+  {:else if railOpen}
+    <!-- On a narrow screen the rail opens over the page from the menu button. -->
+    <Dialog label={t("rail.label")} side="start" opener={railOpener} oncancel={() => (railOpen = false)}>
+      <div class="overlay" bind:this={railEl}>{@render rail()}</div>
+    </Dialog>
   {/if}
   <div class="column" inert={narrowScreen && drawer !== null}>
-    <div class="top">
+    <div class="top" bind:this={topBar}>
       <TopBar
         title={t(`rail.${route.screen}`)}
         online={!failed}
@@ -248,7 +275,7 @@
         onApply={() => go({ kind: "queue" })}
         ondiscard={refresh}
         onmenu={(button) => {
-          railReturn = button;
+          railOpener = button;
           railOpen = true;
         }}
       />
@@ -295,6 +322,8 @@
   <div
     class="slot"
     class:open={drawer !== null && model !== null}
+    bind:this={slot}
+    popover={raised ? "manual" : undefined}
     inert={drawer === null && kept !== null}
     ontransitionend={(e) => {
       if (e.target !== e.currentTarget || e.propertyName !== "width") return;
@@ -315,6 +344,7 @@
         onchanged={refresh}
       />
     {/if}
+    <Toasts owner={over} />
   </div>
 </div>
 <Toasts />
@@ -334,12 +364,12 @@
     flex: none;
     height: 100vh;
   }
+  .overlay {
+    height: 100%;
+  }
   .column {
     flex: 1;
     min-width: 0;
-  }
-  .scrim {
-    display: none;
   }
   .slot {
     position: sticky;
@@ -356,33 +386,18 @@
   }
   /* The same 900 px as NARROW_PX in lib/board/drag.ts. */
   @media (max-width: 900px) {
-    .rail {
-      position: fixed;
-      z-index: 25;
-      transform: translateX(-100%);
-      visibility: hidden;
-    }
-    .rail.open {
-      transform: none;
-      visibility: visible;
-    }
     .slot {
       position: fixed;
-      top: 0;
-      right: 0;
-      z-index: 26;
+      inset: 0 0 auto auto;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
       transition: none;
     }
     .slot.open {
       width: 100%;
-    }
-    .scrim {
-      display: block;
-      position: fixed;
-      inset: 0;
-      z-index: 24;
-      border: 0;
-      background: rgb(0 0 0 / 0.5);
     }
   }
   main {
@@ -393,6 +408,6 @@
     padding: 8px 16px;
     color: var(--warning);
     border-bottom: 1px solid var(--line);
-    font-size: 14px;
+    font-size: var(--text-size-md);
   }
 </style>

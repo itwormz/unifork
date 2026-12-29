@@ -9,6 +9,7 @@
   import { links, linkKey, litBy, type Connection, type Selection } from "../lib/model/links";
   import { columns, connections, destinationKey, destinationTitles } from "../lib/model/model";
   import type { Model } from "../lib/server/types";
+  import IconButton from "../ui/IconButton.svelte";
   import Card from "./Card.svelte";
   import ColumnView from "./Column.svelte";
   import Edges from "./Edges.svelte";
@@ -227,7 +228,7 @@
 {#if linking.hint}
   <p class="hint" role="alert">
     {linking.hint()}
-    <button type="button" aria-label={t("map.hintClose")} onclick={() => linking.closeHint()}>×</button>
+    <IconButton icon="close" label={t("map.hintClose")} size="sm" tone="inherit" onclick={() => linking.closeHint()} />
   </p>
 {/if}
 <!-- Clicking the empty board clears the selection; the keyboard does it with Escape. -->
@@ -268,17 +269,12 @@
 
 <style>
   .hint {
+    display: flex;
+    align-items: center;
+    gap: 4px;
     margin: 0 0 6px;
-    font-size: 14px;
+    font-size: var(--text-size-md);
     color: var(--danger);
-  }
-  .hint button {
-    margin-left: 6px;
-    font: inherit;
-    color: inherit;
-    background: none;
-    border: 0;
-    cursor: pointer;
   }
   .board {
     position: relative;

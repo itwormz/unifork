@@ -174,7 +174,7 @@
   }
   .note {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     color: var(--muted);
   }
   /* The failure sits left of the button in the footer: nothing under it moves. */

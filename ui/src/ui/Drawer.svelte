@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import { t } from "../lib/i18n";
   import { modals } from "../lib/shell/modals";
-  import Icon from "./Icon.svelte";
+  import IconButton from "./IconButton.svelte";
   import Tabs from "./Tabs.svelte";
 
   interface Props {
@@ -42,7 +42,7 @@
       <h2 {title} tabindex="-1" bind:this={heading}>{title}</h2>
       {#if subtitle}<p class="subtitle" title={subtitle}>{subtitle}</p>{/if}
     </div>
-    <button type="button" class="close" aria-label={t("common.close")} disabled={held} onclick={onclose}><Icon name="close" /></button>
+    <IconButton icon="close" label={t("common.close")} disabled={held} onclick={onclose} />
   </header>
   {#if tabs && tab && ontab}
     <Tabs {tabs} active={tab} label={t("drawer.tabs")} onchange={ontab} idBase="drawer" />
@@ -73,7 +73,7 @@
     display: flex;
     align-items: flex-start;
     gap: 12px;
-    padding: 14px 16px 10px;
+    padding: 16px 16px 8px;
   }
   .titles {
     flex: 1;
@@ -90,33 +90,13 @@
     outline: none;
   }
   h2 {
-    font-size: 16px;
+    font-size: var(--text-size-lg);
     font-weight: 600;
   }
   .subtitle {
     margin-top: 2px;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     color: var(--muted);
-  }
-  .close {
-    flex: none;
-    display: inline-flex;
-    padding: 4px;
-    border: 0;
-    border-radius: 4px;
-    background: none;
-    color: var(--muted);
-    cursor: pointer;
-  }
-  .close:hover:not(:disabled) {
-    color: var(--text);
-  }
-  .close:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  .close:focus-visible {
-    outline: 2px solid var(--focus);
   }
   .body {
     flex: 1;
@@ -126,14 +106,14 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 14px 16px;
+    padding: 16px;
     background: var(--page);
   }
   footer {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 10px 16px;
+    padding: 12px 16px;
     border-top: 1px solid var(--line);
   }
 </style>

@@ -7,6 +7,7 @@
   import Button from "../ui/Button.svelte";
   import Section from "../ui/Section.svelte";
   import Skeleton from "../ui/Skeleton.svelte";
+  import Switch from "../ui/Switch.svelte";
   import Confirm from "./Confirm.svelte";
   import { toast } from "../lib/shell/toast.svelte";
 
@@ -154,24 +155,25 @@
       </div>
       {#if showNotes}<p class="notes">{release.notes || t("about.noNotes")}</p>{/if}
     {/if}
-    <label class="row switch">
-      <input type="checkbox" role="switch" checked={status?.enabled ?? true} disabled={busy || !status}
-        onclick={(event) => {
-          event.preventDefault();
-          if (status) void change(() => setUpdatesEnabled(!status?.enabled));
-        }} />
-      {t("about.checkEnabled")}
-    </label>
-    <label class="row switch">
-      <input type="checkbox" role="switch" checked={status?.automatic ?? false}
-        disabled={busy || installing || !status || !!status.unavailable}
-        aria-describedby={status?.unavailable ? "update-unavailable" : undefined}
-        onclick={(event) => {
-          event.preventDefault();
-          if (status) void change(() => setAutomaticUpdates(!status?.automatic));
-        }} />
-      {t("about.automatic")}
-    </label>
+    <Switch
+      checked={status?.enabled ?? true}
+      label={t("about.checkEnabled")}
+      disabled={busy || !status}
+      onclick={(event) => {
+        event.preventDefault();
+        if (status) void change(() => setUpdatesEnabled(!status?.enabled));
+      }}
+    />
+    <Switch
+      checked={status?.automatic ?? false}
+      label={t("about.automatic")}
+      disabled={busy || installing || !status || !!status.unavailable}
+      describedby={status?.unavailable ? "update-unavailable" : undefined}
+      onclick={(event) => {
+        event.preventDefault();
+        if (status) void change(() => setAutomaticUpdates(!status?.automatic));
+      }}
+    />
     {#if status?.unavailable}
       <p class="hint" id="update-unavailable">{t(`about.unavailable.${status.unavailable}`)}</p>
     {/if}
@@ -229,55 +231,33 @@
 {/if}
 
 <style>
-  .hero, .row { display: flex; align-items: center; gap: 10px; }
+  .hero, .row { display: flex; align-items: center; gap: 8px; }
   .row { flex-wrap: wrap; }
   .heading { justify-content: space-between; }
   .hero img { flex: none; }
   h2, h3, p, dl, dd { margin: 0; }
-  h2 { font-size: 18px; }
-  h3 { font-size: 13px; font-weight: 600; }
+  h2 { font-size: var(--text-size-xl); }
+  h3 { font-size: var(--text-size-base); font-weight: 600; }
   .version {
     display: inline-block;
     margin-inline-start: 4px;
-    padding: 1px 7px;
-    border-radius: 10px;
+    padding: 1px 8px;
+    border-radius: var(--radius-full);
     background: var(--seg);
     color: var(--accent);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     vertical-align: 2px;
   }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
   .accent, a { color: var(--accent); }
   .hint, dt { color: var(--muted); }
-  .hint { font-size: 12px; }
+  .hint { font-size: var(--text-size-sm); }
   .error { color: var(--danger); }
   dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; }
   dd, p { overflow-wrap: anywhere; }
-  .switch { width: fit-content; }
-  .switch input {
-    appearance: none;
-    width: 30px;
-    height: 17px;
-    border-radius: 12px;
-    background: var(--seg);
-    border: 1px solid var(--muted);
-    margin: 0;
-    cursor: pointer;
-  }
-  .switch input::before {
-    content: "";
-    display: block;
-    margin: 2px;
-    width: 11px;
-    height: 11px;
-    border-radius: 50%;
-    background: var(--muted);
-  }
-  .switch input:checked { background: var(--accent); border-color: var(--accent); }
-  .switch input:checked::before { margin-inline-start: 15px; background: var(--on-accent); }
-  .switch input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .switch input:disabled { opacity: 0.5; cursor: default; }
   .links { gap: 8px 16px; }
+  /* Each link is 24 px high to tap. */
+  .links a { display: inline-flex; align-items: center; min-height: 24px; }
   .notes { white-space: pre-wrap; }
   .legal { padding: 0 16px; }
 </style>

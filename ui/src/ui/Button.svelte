@@ -6,6 +6,8 @@
     type?: "button" | "submit";
     disabled?: boolean;
     busy?: boolean;
+    /** A button that stays on or off, such as a preset: on shows as chosen. Secondary buttons only. */
+    pressed?: boolean;
     /** In a tight row the label gives way with an ellipsis; give the button a `title` with the full text. */
     shrink?: boolean;
     title?: string;
@@ -16,7 +18,7 @@
     onclick?: (e: MouseEvent) => void;
     children: Snippet;
   }
-  let { variant = "secondary", type = "button", disabled = false, busy = false, shrink = false, title, ariaLabel, class: extra, onclick, children }: Props = $props();
+  let { variant = "secondary", type = "button", disabled = false, busy = false, pressed, shrink = false, title, ariaLabel, class: extra, onclick, children }: Props = $props();
 
   /** A busy submit button must not submit the form either. */
   function click(e: MouseEvent) {
@@ -26,7 +28,7 @@
 </script>
 
 <!-- Busy keeps the label in place (hidden), so the width never changes. -->
-<button class={[variant, shrink && "shrink", extra]} {type} {title} aria-label={ariaLabel} {disabled} aria-busy={busy} aria-disabled={busy || undefined} onclick={click}>
+<button class={[variant, shrink && "shrink", extra]} {type} {title} aria-label={ariaLabel} aria-pressed={pressed} {disabled} aria-busy={busy} aria-disabled={busy || undefined} onclick={click}>
   <span class="label" class:hidden={busy}>{@render children()}</span>
   {#if busy}<span class="spin" aria-hidden="true"></span>{/if}
 </button>
@@ -40,7 +42,7 @@
     height: 32px;
     padding: 0 16px;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     background: var(--seg);
     color: var(--text);
     font: inherit;
@@ -58,6 +60,10 @@
   }
   button[aria-busy="true"] {
     cursor: progress;
+  }
+  .secondary[aria-pressed="true"] {
+    background: var(--seg-on);
+    color: var(--accent);
   }
   .primary {
     background: var(--accent);

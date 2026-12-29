@@ -15,15 +15,15 @@
     align-items: center;
     gap: 8px;
     padding: 2px 4px 2px 12px;
-    border-radius: 15px;
+    border-radius: var(--radius-full);
     border: 1px solid #f2c66d66;
     background: #f2c66d22;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
   button {
     border: 0;
-    border-radius: 12px;
-    padding: 4px 10px;
+    border-radius: var(--radius-full);
+    padding: 4px 12px;
     background: var(--seg-on);
     color: var(--text);
     font: inherit;

@@ -11,12 +11,14 @@
 
   let list: HTMLDivElement;
 
+  const MOVES = ["ArrowRight", "ArrowLeft", "Home", "End"];
+
+  /** Only the keys that move between tabs read the active one: Escape may have closed the panel the tabs belong to. */
   function key(e: KeyboardEvent) {
-    if (!tabs.length) return;
+    if (!MOVES.includes(e.key) || !tabs.length) return;
     const at = Math.max(0, tabs.findIndex((x) => x.id === active));
     const next =
-      e.key === "ArrowRight" ? (at + 1) % tabs.length : e.key === "ArrowLeft" ? (at - 1 + tabs.length) % tabs.length : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : -1;
-    if (next < 0) return;
+      e.key === "ArrowRight" ? (at + 1) % tabs.length : e.key === "ArrowLeft" ? (at - 1 + tabs.length) % tabs.length : e.key === "Home" ? 0 : tabs.length - 1;
     e.preventDefault();
     onchange(tabs[next].id);
     list.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
@@ -34,7 +36,7 @@
 <style>
   .tabs {
     display: flex;
-    gap: 18px;
+    gap: 16px;
     padding: 0 16px;
     border-bottom: 1px solid var(--line);
   }

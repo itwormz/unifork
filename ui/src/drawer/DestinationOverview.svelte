@@ -9,7 +9,7 @@
   import { lockReason, routingLock } from "../lib/model/savelock.svelte";
   import type { Destination, DestinationEntry, Exit, Model, RoutingBody } from "../lib/server/types";
   import Button from "../ui/Button.svelte";
-  import Icon from "../ui/Icon.svelte";
+  import IconButton from "../ui/IconButton.svelte";
   import KeyValue from "../ui/KeyValue.svelte";
   import OrderedList from "../ui/OrderedList.svelte";
   import Section from "../ui/Section.svelte";
@@ -160,9 +160,7 @@
   {#each d.groups as id (id)}
     <div class="row">
       <span class="name" class:highlight={link?.group === id} title={groupName(id)}>{groupName(id)}</span>
-      <button type="button" class="icon" aria-label={t("links.removeLink", { name: groupName(id) })} title={t("kit.remove")} disabled={disabled} onclick={() => removeGroup(id)}>
-        <Icon name="close" size={16} />
-      </button>
+      <span class="end"><IconButton icon="close" label={t("links.removeLink", { name: groupName(id) })} title={t("kit.remove")} iconSize={16} {disabled} onclick={() => removeGroup(id)} /></span>
     </div>
   {/each}
   {#if groupChoices.length}
@@ -194,11 +192,11 @@
 <style>
   p {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   .hint {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
   .error {
     color: var(--danger);
@@ -214,8 +212,8 @@
     align-items: center;
     gap: 8px;
     height: 32px;
-    padding: 0 8px 0 10px;
-    border-radius: 4px;
+    padding: 0 8px;
+    border-radius: var(--radius-item);
     background: var(--field);
   }
   .name {
@@ -224,34 +222,15 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   .name.highlight {
     color: var(--focus);
   }
-  .icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+  /* The button fills the end of the row, so its whole height is the place to tap. */
+  .end {
+    display: flex;
     flex: none;
-    width: 32px;
-    height: 32px;
-    margin: -8px -8px -8px 0;
-    padding: 0;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--muted);
-    cursor: pointer;
-  }
-  .icon:hover:not(:disabled) {
-    color: var(--text);
-  }
-  .icon:focus-visible {
-    outline: 2px solid var(--focus);
-  }
-  .icon:disabled {
-    opacity: 0.35;
-    cursor: default;
+    margin-inline-end: -8px;
   }
 </style>

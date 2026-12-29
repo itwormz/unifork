@@ -155,7 +155,7 @@
   }
   .yum {
     fill: var(--text);
-    font: 600 13px system-ui, sans-serif;
+    font: 600 var(--text-size-base) system-ui, sans-serif;
     text-anchor: middle;
   }
   .popping {

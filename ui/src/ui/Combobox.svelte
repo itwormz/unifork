@@ -15,6 +15,7 @@
   // A select with a filter: one field that shows the choice while closed and
   // takes a search while open. The choice changes only on a pick, never on typing.
   import Icon from "./Icon.svelte";
+  import Popover from "./Popover.svelte";
 
   interface Props {
     value: string;
@@ -34,6 +35,7 @@
   let query = $state("");
   let active = $state(0);
   let list = $state<HTMLUListElement>();
+  let wrap = $state<HTMLDivElement>();
 
   const pinned = $derived(options.filter((o) => o.pinned));
   const shown = $derived([...pinned, ...options.filter((o) => !o.pinned && filter(o, query))]);
@@ -112,7 +114,7 @@
   });
 </script>
 
-<div class="wrap" onfocusout={focusout}>
+<div class="wrap" onfocusout={focusout} bind:this={wrap}>
   <input
     {id}
     type="text"
@@ -131,7 +133,8 @@
     onkeydown={keydown}
   />
   <span class="arrow" class:open><Icon name="chevron" size={16} /></span>
-  {#if open}
+  {#if open && wrap}
+    <Popover anchor={wrap} align="fill">
     <ul id={listId} role="listbox" bind:this={list}>
       {#each shown as o, i (o.value)}
         <!-- svelte-ignore a11y_click_events_have_key_events (the field takes the keys: aria-activedescendant) -->
@@ -156,6 +159,7 @@
         <li class="empty" class:first={pinned.length > 0} role="presentation">{empty(query.trim())}</li>
       {/if}
     </ul>
+    </Popover>
   {/if}
 </div>
 
@@ -167,9 +171,9 @@
   input {
     width: 100%;
     height: 32px;
-    padding: 0 30px 0 10px;
+    padding: 0 32px 0 8px;
     border: 1px solid transparent;
-    border-radius: 4px;
+    border-radius: var(--radius-field);
     background: var(--field);
     color: var(--text);
     font: inherit;
@@ -196,29 +200,21 @@
     transform: rotate(180deg);
   }
   ul {
-    position: absolute;
-    z-index: 20;
-    left: 0;
-    right: 0;
-    top: 36px;
     max-height: 280px;
+    min-height: 0;
     overflow-y: auto;
     scrollbar-gutter: stable;
     margin: 0;
     padding: 4px;
     list-style: none;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
   }
   li[role="option"] {
     display: grid;
     grid-template-columns: 16px 1fr auto;
     column-gap: 6px;
     align-items: center;
-    padding: 5px 8px;
-    border-radius: 4px;
+    padding: 6px 8px;
+    border-radius: var(--radius-item);
     cursor: pointer;
   }
   li.first {
@@ -248,7 +244,7 @@
   }
   .sub {
     grid-column: 2 / 4;
-    font-size: 11px;
+    font-size: var(--text-size-xs);
     color: var(--muted);
     font-family: var(--mono, ui-monospace, monospace);
   }

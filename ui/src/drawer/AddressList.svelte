@@ -5,6 +5,7 @@
   import { addressText } from "../lib/forms/destination";
   import { lang, t } from "../lib/i18n";
   import type { AddressEntry, Destination } from "../lib/server/types";
+  import LinkButton from "../ui/LinkButton.svelte";
   import Section from "../ui/Section.svelte";
 
   interface Props {
@@ -76,13 +77,9 @@
             <p class="addr" title={confirmed(a)}>{addressText(a.value)}</p>
           {/each}
           {#if hidden(g) > 0 && !open[g.key]}
-            <button type="button" class="link" onclick={() => (open[g.key] = true)}>
-              {t("list.more", { n: hidden(g) })}
-            </button>
+            <span class="more"><LinkButton onclick={() => (open[g.key] = true)}>{t("list.more", { n: hidden(g) })}</LinkButton></span>
           {:else if open[g.key] && g.rows.length > SHOWN}
-            <button type="button" class="link" onclick={() => (open[g.key] = false)}>
-              {t("list.collapse")}
-            </button>
+            <span class="more"><LinkButton onclick={() => (open[g.key] = false)}>{t("list.collapse")}</LinkButton></span>
           {/if}
         {/if}
       </div>
@@ -93,7 +90,7 @@
 <style>
   p {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   .group {
     display: flex;
@@ -102,7 +99,7 @@
   }
   h4 {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     font-weight: 600;
     color: var(--muted);
   }
@@ -112,18 +109,10 @@
   }
   .muted {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-size-sm);
   }
-  .link {
+  .more {
     align-self: flex-start;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--focus);
-    font-size: 12px;
-    cursor: pointer;
-  }
-  .link:hover {
-    text-decoration: underline;
+    font-size: var(--text-size-sm);
   }
 </style>

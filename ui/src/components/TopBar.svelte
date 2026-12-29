@@ -4,6 +4,8 @@
   import * as realApi from "../lib/server/api";
   import Button from "../ui/Button.svelte";
   import Icon from "../ui/Icon.svelte";
+  import IconButton from "../ui/IconButton.svelte";
+  import Popover from "../ui/Popover.svelte";
   import StatusPill from "../ui/StatusPill.svelte";
   import { modals } from "../lib/shell/modals";
   import { toast } from "../lib/shell/toast.svelte";
@@ -57,6 +59,12 @@
     toggle?.focus();
     listOpen = false;
   }
+  /** Escape closes the open list and only it: handled, the map under it keeps its selection and the drawer. */
+  function escape(e: KeyboardEvent, close: () => void) {
+    if (e.key !== "Escape" || !listOpen) return;
+    e.preventDefault();
+    close();
+  }
   /** Focus leaving the list and its button closes it. */
   function leave(e: FocusEvent) {
     const box = e.currentTarget as HTMLElement;
@@ -86,7 +94,7 @@
 
 <header>
   {#if onmenu}
-    <button type="button" class="menu" aria-label={t("top.menu")} title={t("top.menu")} onclick={(e) => onmenu(e.currentTarget)}><Icon name="menu" /></button>
+    <span class="menu"><IconButton icon="menu" label={t("top.menu")} tone="inherit" onclick={(e) => onmenu(e.currentTarget)} /></span>
   {/if}
   <h1 title={title}>{title}</h1>
   <StatusPill {online} {age} />
@@ -99,12 +107,21 @@
         class="need"
         bind:this={toggle}
         aria-expanded={listOpen}
-        onclick={() => (listOpen = !listOpen)}
-        onkeydown={(e) => e.key === "Escape" && (listOpen = false)}
+        onclick={(e) => {
+          // Safari leaves a clicked button unfocused: Escape would then reach the page, not the list.
+          e.currentTarget.focus();
+          listOpen = !listOpen;
+        }}
+        onkeydown={(e) => escape(e, () => (listOpen = false))}
+        aria-label={t("top.decisions", { n: decisions.length })}
+        title={t("top.decisions", { n: decisions.length })}
       >
-        <Icon name="warning" size={14} />{t("top.decisions", { n: decisions.length })}
+        <Icon name="warning" size={14} /><span class="long">{t("top.decisions", { n: decisions.length })}</span><span
+          class="short">{decisions.length}</span
+        >
       </button>
-      {#if listOpen}
+      {#if listOpen && toggle}
+        <Popover anchor={toggle} align="end">
         <ul class="list">
           {#each decisions as item (item.key)}
             <li>
@@ -115,13 +132,14 @@
                   closeList();
                   onopen?.(item.key);
                 }}
-                onkeydown={(e) => e.key === "Escape" && closeList()}
+                onkeydown={(e) => escape(e, closeList)}
               >
                 <b>{item.title}</b><small>{t("top.decisionHandEdit")}</small>
               </button>
             </li>
           {/each}
         </ul>
+        </Popover>
       {/if}
     </div>
   {/if}
@@ -157,49 +175,47 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 15px;
+    font-size: var(--text-size-lg);
     font-weight: 600;
   }
   .grow {
     flex: 1;
   }
   .decisions {
-    position: relative;
     flex: none;
   }
   .need {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 3px 10px;
+    gap: 4px;
+    padding: 2px 8px;
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--radius-full);
     background: var(--warn-card);
     color: var(--warning);
     font: inherit;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     cursor: pointer;
   }
+  .short {
+    display: none;
+  }
   .list {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 0;
-    z-index: 20;
     width: 300px;
+    max-width: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
     margin: 0;
     padding: 6px;
     list-style: none;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--card);
-    box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
   }
   .list button {
     display: block;
     width: 100%;
-    padding: 7px 8px;
+    padding: 6px 8px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-item);
     background: none;
     color: var(--text);
     font: inherit;
@@ -223,31 +239,38 @@
     min-width: calc(14ch + 32px);
     font-variant-numeric: tabular-nums;
   }
+  /* The rail stands beside the page on a wide screen, so its menu button shows on a narrow one only. */
   .menu {
     display: none;
-    place-items: center;
-    flex: none;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--text);
-    cursor: pointer;
   }
   @media (max-width: 900px) {
-    header:has(:global(.spaghetti-chip)) {
+    /* What does not fit moves to a second row, whatever the language, and the title keeps its width. */
+    header {
       height: auto;
       min-height: 52px;
       flex-wrap: wrap;
+      row-gap: 8px;
       padding-block: 8px;
     }
     header :global(.spaghetti-chip) {
       order: 1;
     }
+    .actions {
+      margin-inline-start: auto;
+    }
     .menu {
-      display: grid;
+      display: contents;
+    }
+    /* A phone has room for the count only; the button's name and tooltip keep the words. */
+    .need .long {
+      display: none;
+    }
+    .need .short {
+      display: inline;
+    }
+    /* The fixed width keeps the count from shifting the bar; a phone has no room for it. */
+    .actions :global(button) {
+      min-width: 0;
     }
   }
 </style>

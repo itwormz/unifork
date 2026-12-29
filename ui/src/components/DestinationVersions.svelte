@@ -9,6 +9,7 @@
   import { reasonText, resultTitle } from "../lib/model/queue";
   import type { ApplyItemView, Freshness, Model, RefreshView, VersionDetail, VersionSummary } from "../lib/server/types";
   import Button from "../ui/Button.svelte";
+  import LinkButton from "../ui/LinkButton.svelte";
   import Skeleton from "../ui/Skeleton.svelte";
   import Confirm from "./Confirm.svelte";
   import ItemResult from "./ItemResult.svelte";
@@ -162,10 +163,10 @@
         {@const detail = details[v.id]}
         <li class:held={typeof v.status === "object"}>
           <div class="row">
-            <button type="button" class="link" aria-expanded={open === v.id} onclick={() => toggle(v)}>
+            <span class="open"><LinkButton tone="inherit" wide expanded={open === v.id} onclick={() => toggle(v)}>
               {stamp(v.created_at)} · {versionStatusText(v.status)} · {addresses(v.count)} ·
               {t("ver.diff", { added: v.added, removed: v.removed })}
-            </button>
+            </LinkButton></span>
             {#if v.status === "Previous"}
               <Button disabled={off} onclick={() => ask(v)}>{t("ver.rollback")}</Button>
             {:else if v.status !== "Current"}
@@ -225,14 +226,14 @@
   }
   h3 {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--text-size-md);
   }
   p {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--text-size-md);
   }
   .hint {
-    font-size: 13px;
+    font-size: var(--text-size-base);
     color: var(--muted);
   }
   .error {
@@ -252,11 +253,15 @@
     gap: 4px;
     padding: 6px 8px;
     border: 1px solid var(--line);
-    border-radius: 6px;
-    font-size: 13px;
+    border-radius: var(--radius-item);
+    font-size: var(--text-size-base);
   }
   li.held {
     border-color: var(--warning);
+  }
+  .open {
+    flex: 1;
+    min-width: 0;
   }
   .row {
     display: flex;
@@ -272,7 +277,7 @@
     overflow-y: auto;
     scrollbar-gutter: stable;
     font-family: ui-monospace, monospace;
-    font-size: 12px;
+    font-size: var(--text-size-sm);
     overflow-wrap: anywhere;
   }
   .results {
@@ -284,19 +289,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    font-size: 13px;
-    overflow-wrap: anywhere;
-  }
-  button.link {
-    flex: 1;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-    min-width: 0;
-    background: none;
-    border: none;
-    padding: 0;
-    text-align: left;
+    font-size: var(--text-size-base);
     overflow-wrap: anywhere;
   }
 </style>

@@ -31,7 +31,7 @@ test("scroll_areas_have_stable_gutter", () => {
 });
 
 test("no_old_tokens_left", () => {
-  const old = ["background", "foreground", "border", "muted-foreground", "secondary"];
+  const old = ["background", "foreground", "border", "muted-foreground", "secondary", "radius"];
   for (const name of old) {
     expect(tokens, name).not.toMatch(new RegExp(`--${name}\\s*:`));
     const users = Object.entries(sources)

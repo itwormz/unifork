@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { t } from "../lib/i18n";
+  import LinkButton from "./LinkButton.svelte";
 
   interface Props {
     label: string;
@@ -25,9 +26,7 @@
     <span class="value items">
       {#each shown as item, i (i)}<span class="item">{item}</span>{:else}<span>—</span>{/each}
       {#if hidden > 0}
-        <button type="button" class="link" onclick={() => (open = !open)}>
-          {open ? t("list.collapse") : t("list.more", { n: hidden })}
-        </button>
+        <span class="more"><LinkButton onclick={() => (open = !open)}>{open ? t("list.collapse") : t("list.more", { n: hidden })}</LinkButton></span>
       {/if}
     </span>
   {:else}
@@ -73,16 +72,7 @@
   .item {
     overflow-wrap: anywhere;
   }
-  .link {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--focus);
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
-  }
-  .link:hover {
-    text-decoration: underline;
+  .more {
+    font-size: var(--text-size-sm);
   }
 </style>

@@ -18,13 +18,13 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 14px 16px;
-    border-radius: 8px;
+    padding: 16px;
+    border-radius: var(--radius-surface);
     background: var(--card);
   }
   h3 {
     margin: 0;
-    font-size: 13px;
+    font-size: var(--text-size-base);
     font-weight: 600;
   }
 </style>

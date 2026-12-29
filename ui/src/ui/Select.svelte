@@ -29,9 +29,9 @@
     appearance: none;
     width: 100%;
     height: 32px;
-    padding: 0 30px 0 10px;
+    padding: 0 32px 0 8px;
     border: 1px solid transparent;
-    border-radius: 4px;
+    border-radius: var(--radius-field);
     background: var(--field);
     color: var(--text);
     font: inherit;

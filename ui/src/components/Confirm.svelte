@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";
   import { t } from "../lib/i18n";
-  import { modals } from "../lib/shell/modals";
   import Button from "../ui/Button.svelte";
+  import Dialog from "../ui/Dialog.svelte";
 
   interface Props {
     title: string;
@@ -17,23 +17,21 @@
   }
   let { title, lines = [], children, confirmLabel, cancelLabel, onconfirm, oncancel }: Props = $props();
 
-  let dialog: HTMLDivElement;
+  let body: HTMLDivElement;
 
   // The safe choice has the focus from the start.
   onMount(() => {
-    dialog.querySelector("button")?.focus();
-    modals.open++;
-    return () => modals.open--;
+    body.querySelector("button")?.focus();
   });
 
   /** Tab and Shift+Tab go round the dialog's buttons only. */
   function trap(e: KeyboardEvent) {
-    const buttons = [...dialog.querySelectorAll<HTMLButtonElement>("button:not([disabled])")];
+    const buttons = [...body.querySelectorAll<HTMLButtonElement>("button:not([disabled])")];
     if (!buttons.length) return;
     const first = buttons[0];
     const last = buttons[buttons.length - 1];
     const active = document.activeElement;
-    const inside = active instanceof Node && dialog.contains(active);
+    const inside = active instanceof Node && body.contains(active);
     if (!inside || (e.shiftKey && active === first) || (!e.shiftKey && active === last)) {
       e.preventDefault();
       (e.shiftKey ? last : first).focus();
@@ -51,8 +49,8 @@
 
 <svelte:window onkeydowncapture={onkeydown} />
 
-<div class="backdrop">
-  <div class="dialog" role="dialog" aria-modal="true" aria-label={title} bind:this={dialog}>
+<Dialog label={title} {oncancel}>
+  <div bind:this={body}>
     <h3>{title}</h3>
     {#if lines.length}
       <ul>
@@ -65,36 +63,17 @@
       <Button variant="primary" onclick={onconfirm}>{confirmLabel}</Button>
     </div>
   </div>
-</div>
+</Dialog>
 
 <style>
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 20;
-    display: grid;
-    place-items: center;
-    padding: 16px;
-    background: rgb(0 0 0 / 0.5);
-  }
-  .dialog {
-    width: min(420px, 100%);
-    max-height: 100%;
-    overflow-y: auto;
-    scrollbar-gutter: stable;
-    padding: 16px;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-  }
   h3 {
     margin: 0 0 8px;
-    font-size: 16px;
+    font-size: var(--text-size-lg);
   }
   ul {
     margin: 0 0 12px;
-    padding-left: 18px;
-    font-size: 14px;
+    padding-left: 20px;
+    font-size: var(--text-size-md);
   }
   .actions {
     display: flex;

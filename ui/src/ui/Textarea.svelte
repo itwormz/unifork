@@ -17,9 +17,9 @@
 <style>
   textarea {
     width: 100%;
-    padding: 7px 10px;
+    padding: 6px 8px;
     border: 1px solid transparent;
-    border-radius: 4px;
+    border-radius: var(--radius-area);
     background: var(--field);
     color: var(--text);
     font: inherit;

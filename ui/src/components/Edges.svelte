@@ -280,12 +280,12 @@
     stroke-width: 3;
   }
   .order {
-    font: 700 12px system-ui, sans-serif;
+    font: 700 var(--text-size-sm) system-ui, sans-serif;
     fill: var(--on-warning);
   }
   .shield text,
   .trash text {
-    font-size: 13px;
+    font-size: var(--text-size-base);
   }
   /* The trash and the handle are there, and take the pointer, only while shown: hovered, focused or selected link. */
   .grab,

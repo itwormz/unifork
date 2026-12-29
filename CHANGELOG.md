@@ -7,6 +7,32 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-28
+
+### Changed
+
+- The update settings on the About screen and the automatic backups setting use the same switch, and its line is tall enough to tap on a phone.
+- The buttons that show only an icon (the menu, closing a panel, removing a link, resetting a column's order, closing a hint on the map) are built the same way and show their name when you hover over them. Resetting a column's order and closing a map hint are larger to tap, the reset is drawn as an icon, and the close button of a panel is a little larger.
+- The automatic backups settings and the device list of a group use the same checkboxes, fields and day picker as the rest of the interface. The checkbox that selects a whole network is easier to tap.
+- Links and rows that open inside panels (more addresses or list items, the other destination, the objects a rule is used in, a version's details, a network in the device list) are built the same way. Links to more items and to the other destination use the accent colour of the theme, which is easier to read in the dark theme. The refresh presets have the shape of the other buttons and fade while the settings are saved.
+
+### Fixed
+
+- On a phone, a confirmation such as "Discard changes?" opens above the panel of an object instead of under it, and the keyboard goes back to the button that asked when it closes.
+- On a phone, the top bar fits the screen: Cancel and Apply no longer push every screen sideways, and what does not fit moves to a second row.
+- On a phone, Escape on the tabs of a panel no longer raises an error in the browser.
+- Checkboxes, the hint icons beside field names, the links that show more items or open an object from a panel, and the links on the About screen are at least 24 px to tap, so they are easier to hit with a finger. Rows of checkboxes and these links are a few pixels further apart, and a checkbox stays by the first line of its words when they wrap.
+- A message that appears while a confirmation is open shows inside it, instead of under the dimmed page where screen readers could not reach it.
+- Short messages appear at the top of the screen, under the top bar, so they no longer cover the Save button of a panel on a phone, and on a phone they use the full width before they wrap.
+- A list that opens from a field, such as the device list in the router settings, opens above the field when there is no room below it, instead of running off the screen.
+- Escape in the list of decisions in the top bar closes only the list; the open panel of an object stays.
+- On a phone, the menu of sections keeps the keyboard inside it while it is open, and screen readers no longer reach the page under it.
+- On a phone, a message that appears while the panel of an object is open shows above the panel instead of under it.
+
+### Refactored
+
+- The interface takes its spacing from one 4px grid and its corners, shadows and text sizes from named tokens. Screens look the same, except that the screen title in the top bar is one pixel larger.
+
 ## [0.0.7] - 2026-12-27
 
 ### Changed
@@ -100,3 +126,4 @@ and this project follows [Semantic Versioning](https://semver.org/).
 [0.0.5]: https://github.com/itwormz/unifork/releases/tag/v0.0.5
 [0.0.6]: https://github.com/itwormz/unifork/releases/tag/v0.0.6
 [0.0.7]: https://github.com/itwormz/unifork/releases/tag/v0.0.7
+[0.0.8]: https://github.com/itwormz/unifork/releases/tag/v0.0.8
