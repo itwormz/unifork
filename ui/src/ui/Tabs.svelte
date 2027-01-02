@@ -27,7 +27,7 @@
 
 <div class="tabs" role="tablist" aria-label={label} bind:this={list}>
   {#each tabs as tab (tab.id)}
-    <button type="button" role="tab" id={idBase && `${idBase}-tab-${tab.id}`} aria-controls={idBase && `${idBase}-panel`} aria-selected={tab.id === active} tabindex={tab.id === active ? 0 : -1} class:on={tab.id === active} onclick={() => onchange(tab.id)} onkeydown={key}>
+    <button type="button" role="tab" id={idBase && `${idBase}-tab-${tab.id}`} aria-controls={idBase && `${idBase}-panel`} aria-selected={tab.id === active} tabindex={tab.id === active ? 0 : -1} class={{ on: tab.id === active }} onclick={() => onchange(tab.id)} onkeydown={key}>
       {tab.label}
     </button>
   {/each}

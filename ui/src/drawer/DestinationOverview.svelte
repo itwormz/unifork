@@ -159,7 +159,7 @@
   {#if d.groups.length === 0}<p class="hint">—</p>{/if}
   {#each d.groups as id (id)}
     <div class="row">
-      <span class="name" class:highlight={link?.group === id} title={groupName(id)}>{groupName(id)}</span>
+      <span class={["name", { highlight: link?.group === id }]} title={groupName(id)}>{groupName(id)}</span>
       <span class="end"><IconButton icon="close" label={t("links.removeLink", { name: groupName(id) })} title={t("kit.remove")} iconSize={16} {disabled} onclick={() => removeGroup(id)} /></span>
     </div>
   {/each}

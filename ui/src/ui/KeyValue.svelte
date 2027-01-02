@@ -20,7 +20,7 @@
   const shown = $derived(items && !open ? items.slice(0, SHOWN) : items);
 </script>
 
-<div class="kv" class:list={items}>
+<div class={["kv", { list: items }]}>
   <span class="label">{label}</span>
   {#if shown}
     <span class="value items">
@@ -30,7 +30,7 @@
       {/if}
     </span>
   {:else}
-    <span class="value" class:highlight title={value}>
+    <span class={["value", { highlight }]} title={value}>
       {#if children}{@render children()}{:else}{value}{/if}
     </span>
   {/if}

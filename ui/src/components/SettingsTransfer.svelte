@@ -91,7 +91,7 @@
       <p class="replace">{t("transfer.replaceDrafts")}</p>
     {/if}
     {#each actions as action (action)}
-      {@const changes = pending.preview.changes.filter((change) => change.action === action)}
+      {const changes = $derived(pending.preview.changes.filter((change) => change.action === action))}
       <h4>{t(`transfer.${action}`, { n: changes.length })}</h4>
       {#if changes.length}
         <ul>

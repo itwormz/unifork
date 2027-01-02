@@ -20,7 +20,7 @@
 {:else}
   <ul>
     {#each events as e (e.id)}
-      {@const text = eventText(e, model)}
+      {const text = $derived(eventText(e, model))}
       <li class={[e.level, showObject && "fixed"]}>
         <time>{stamp(e.at)}</time>
         {#if showObject}<span class="level">{t(`events.level.${e.level}`)}</span>{/if}

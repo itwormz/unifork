@@ -92,7 +92,7 @@
 {/snippet}
 
 {#snippet fieldError(key: SettingsField)}
-  {@const message = errors[key]}
+  {const message = $derived(errors[key])}
   {#if message}<p class="error" role="alert">{t(message)}</p>{/if}
 {/snippet}
 
@@ -102,7 +102,7 @@
     {#each refreshPresets as name (name)}
       <Button pressed={preset === name} disabled={saving} onclick={() => replaceForm(presetForm(name))}>{t(`refresh.preset.${name}`)}</Button>
     {/each}
-    <span class:active={preset === "custom"} class="custom" aria-current={preset === "custom" ? "true" : undefined}>{t("refresh.preset.custom")}</span>
+    <span class={["custom", { active: preset === "custom" }]} aria-current={preset === "custom" ? "true" : undefined}>{t("refresh.preset.custom")}</span>
   </div>
   <div class="setting">
     <strong>{t("refresh.domains")}</strong>

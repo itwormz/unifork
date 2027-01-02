@@ -19,7 +19,7 @@
   let { value = $bindable(), id, type = "text", label, min, max, placeholder, disabled = false, inputmode, spellcheck, invalid = false, oninput, onblur, onkeydown }: Props = $props();
 </script>
 
-<input {id} {type} aria-label={label} {min} {max} {placeholder} {disabled} {inputmode} {spellcheck} class:invalid aria-invalid={invalid || undefined} {value} oninput={(e) => { value = e.currentTarget.value; oninput?.(e); }} {onblur} {onkeydown} />
+<input {id} {type} aria-label={label} {min} {max} {placeholder} {disabled} {inputmode} {spellcheck} class={{ invalid }} aria-invalid={invalid || undefined} {value} oninput={(e) => { value = e.currentTarget.value; oninput?.(e); }} {onblur} {onkeydown} />
 
 <style>
   input {

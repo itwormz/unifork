@@ -21,7 +21,7 @@
   {:else}
     <ul>
       {#each keys as key (key)}
-        {@const name = objectTitle(model, key)}
+        {const name = $derived(objectTitle(model, key))}
         <li><LinkButton truncate title={name} onclick={() => onopen(key)}>{name}</LinkButton></li>
       {/each}
     </ul>

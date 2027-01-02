@@ -112,8 +112,7 @@
     <!-- A segment of a destination with unapplied changes: a thin dotted outline under the arrow. -->
     {#each drawn.filter((l) => l.draft) as l (l.id)}
       <path
-        class="mark"
-        class:dim={faded(l)}
+        class={["mark", { dim: faded(l) }]}
         d={l.d}
         style:stroke={l.color}
         data-from={l.from}
@@ -123,8 +122,7 @@
     {#each drawn as l (l.id)}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <g
-        class="link"
-        class:chosen={chosen(l)}
+        class={["link", { chosen: chosen(l) }]}
         data-from={l.from}
         data-to={l.to}
         onpointerenter={(e) => enter(e, l)}
@@ -132,11 +130,7 @@
       >
         {#if doomed === l.id}<path class="halo" d={l.d} />{/if}
         <path
-          class="line"
-          class:dashed={dashed(l)}
-          class:draft={l.draft}
-          class:dim={faded(l)}
-          class:lit={shines(l) || active === l.id}
+          class={["line", { dashed: dashed(l), draft: l.draft, dim: faded(l), lit: shines(l) || active === l.id }]}
           d={l.d}
           style:stroke={l.color}
           marker-end="url(#{marker(l.color)})"
@@ -158,7 +152,7 @@
         />
         <!-- Only the end away from the destination can be moved: the move then edits one destination. -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <circle class="grab" class:shown={controls(l)} cx={l.handle.x} cy={l.handle.y} r="5" onpointerdown={(e) => !blind(l) && ongrab(l.conn, e)}>
+        <circle class={["grab", { shown: controls(l) }]} cx={l.handle.x} cy={l.handle.y} r="5" onpointerdown={(e) => !blind(l) && ongrab(l.conn, e)}>
           <title>{t("map.grabEnd")}</title>
         </circle>
         {#if l.shield && l.conn.exit !== undefined}
@@ -180,8 +174,7 @@
     {#each drawn as l (l.id)}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <g
-        class="trash"
-        class:shown={controls(l)}
+        class={["trash", { shown: controls(l) }]}
         data-from={l.from}
         data-to={l.to}
         transform="translate({l.middle.x} {l.middle.y})"

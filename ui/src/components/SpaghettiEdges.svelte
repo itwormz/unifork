@@ -76,15 +76,15 @@
 </script>
 
 {#each routes as route, index (route.id)}
-  {@const bite = bites.get(route.id)}
-  {@const center = edgePoint(route.from, route.to, 0.5)}
+  {const bite = $derived(bites.get(route.id))}
+  {const center = $derived(edgePoint(route.from, route.to, 0.5))}
   {#if !bite?.eaten}
-    <g class:wobbling={!still && !bite} class:twirling={!still && !!bite}>
+    <g class={{ wobbling: !still && !bite, twirling: !still && !!bite }}>
       {#snippet strands(hit: boolean)}
         {#each [0, 1] as strandIndex}
-          {@const points = strand(route, index, strandIndex, phase)}
-          {@const progress = bite ? Math.max(0, Math.min(1, (frame - bite.start) / TWIRL_MS)) : 0}
-          {@const d = noodlePath(points, bite, progress)}
+          {const points = $derived(strand(route, index, strandIndex, phase))}
+          {const progress = $derived(bite ? Math.max(0, Math.min(1, (frame - bite.start) / TWIRL_MS)) : 0)}
+          {const d = $derived(noodlePath(points, bite, progress))}
           <path class="rim" {d} />
           <path class="noodle" {d} />
           {#if hit}<path class="noodle-hit" {d} />{/if}
@@ -116,7 +116,7 @@
 {/each}
 {#each [...bites] as [id, bite] (id)}
   {#if bite.pop}
-    <text class="yum" class:popping={!still} x={bite.x} y={bite.y - 18}>{t("spaghetti.yum")}</text>
+    <text class={["yum", { popping: !still }]} x={bite.x} y={bite.y - 18}>{t("spaghetti.yum")}</text>
   {/if}
 {/each}
 

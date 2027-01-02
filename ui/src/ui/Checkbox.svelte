@@ -17,7 +17,7 @@
   let { checked = $bindable(), label, hint, hideLabel = false, children, disabled = false, onchange, onclick }: Props = $props();
 </script>
 
-<label class:bare={hideLabel}>
+<label class={{ bare: hideLabel }}>
   <input type="checkbox" aria-label={hideLabel ? label : undefined} bind:checked {disabled} {onchange} {onclick} />
   {#if children}
     <span class="text">{@render children()}</span>

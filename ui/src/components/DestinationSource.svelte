@@ -90,8 +90,8 @@
   <div class="stored">
     <span class="caption">{t("dest.stored")}</span>
     {#each listed as a (addressText(a.value))}
-      {@const text = addressText(a.value)}
-      <div class="row" class:gone={removed.includes(text)}>
+      {const text = $derived(addressText(a.value))}
+      <div class={["row", { gone: removed.includes(text) }]}>
         <span>{text} <em>{a.origin === "Manual" ? t("dest.manual") : t("dest.imported")}</em></span>
         <Button disabled={locked} onclick={() => toggle(text)}>
           {removed.includes(text) ? t("common.restore") : t("common.remove")}

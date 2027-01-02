@@ -43,9 +43,9 @@
   </Field>
 
   {#each visible as node (nodeKey(node))}
-    {@const key = nodeKey(node)}
-    {@const whole = node.network !== null && networks.includes(node.network.id)}
-    {@const open = isOpen(key)}
+    {const key = $derived(nodeKey(node))}
+    {const whole = $derived(node.network !== null && networks.includes(node.network.id))}
+    {const open = $derived(isOpen(key))}
     <div class="node">
       <div class="head">
         <LinkButton tone="inherit" wide expanded={open} disabled={searching} onclick={() => toggle(key)}>
@@ -54,7 +54,7 @@
           <span class="muted">{node.network?.subnet ?? ""}</span>
         </LinkButton>
         {#if node.network}
-          {@const net = node.network}
+          {const net = $derived(node.network)}
           <Checkbox
             hideLabel
             label={`${net.name}${net.subnet ? ` · ${net.subnet}` : ""}`}
@@ -74,7 +74,7 @@
                 onchange={(e) => ondevice(c.mac, (e.currentTarget as HTMLInputElement).checked)}
               >
                 <span class="device">
-                  <span class="dot" class:on={c.online} title={c.online ? t("group.online") : t("group.offline")}></span>
+                  <span class={["dot", { on: c.online }]} title={c.online ? t("group.online") : t("group.offline")}></span>
                   <span>{c.name || c.mac}</span>
                   <span class="muted">{c.ip ? `${c.ip} · ${c.mac}` : c.mac}</span>
                   {#if whole}<span class="muted">{t("group.inNetwork")}</span>{/if}

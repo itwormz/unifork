@@ -59,7 +59,7 @@
 <div class="ip" data-testid="public-ip">
   <h3>{t("exit.publicIp")}</h3>
   {#if exit.ip_info}
-    {@const info = exit.ip_info}
+    {const info = $derived(exit.ip_info)}
     <p>{[flag(info.country_iso), info.ip].filter(Boolean).join(" ")}</p>
     <p class="hint">{[info.country, info.city, info.asn_org].filter(Boolean).join(", ")}</p>
     <p class="hint">{t("exit.ipChecked", { when: stamp(info.checked_at) })}</p>
