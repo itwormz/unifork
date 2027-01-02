@@ -320,8 +320,7 @@
   </div>
   <!-- The screen narrows by the drawer's width; the map measures its links again once that is over. -->
   <div
-    class="slot"
-    class:open={drawer !== null && model !== null}
+    class={["slot", { open: drawer !== null && model !== null }]}
     bind:this={slot}
     popover={raised ? "manual" : undefined}
     inert={drawer === null && kept !== null}

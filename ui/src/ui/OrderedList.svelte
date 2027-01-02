@@ -44,7 +44,7 @@
     >
       <span class="n">{i + 1}</span>
       <span class="dot {item.status ?? 'off'}"></span>
-      <span class="name" class:highlight={item.highlight} title={item.label}>{item.label}{#if item.marker}{" · "}{item.marker}{/if}</span>
+      <span class={["name", { highlight: item.highlight }]} title={item.label}>{item.label}{#if item.marker}{" · "}{item.marker}{/if}</span>
       <span class="tools">
         <button type="button" aria-label={t("kit.moveUp", { name: item.label })} title={t("kit.up")} data-act="up" disabled={disabled || i === 0} onclick={() => step(i, i - 1, "up")}>
           <Icon name="up" size={16} />

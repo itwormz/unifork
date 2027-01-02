@@ -107,7 +107,7 @@
     {#if catalog.backups.length}
       <ul aria-label={t("backups.title")}>
         {#each catalog.backups as backup (backup.id)}
-          {@const date = new Date(backup.created_at * 1000)}
+          {const date = $derived(new Date(backup.created_at * 1000))}
           <li>
             <div class="row">
               <time datetime={date.toISOString()}>{date.toLocaleString(lang.current)}</time>

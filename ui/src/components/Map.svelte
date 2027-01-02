@@ -233,7 +233,7 @@
 {/if}
 <!-- Clicking the empty board clears the selection; the keyboard does it with Escape. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="board" class:dragging={linking.active || cards.drag?.moved} bind:this={board} onclick={boardClick}>
+<div class={["board", { dragging: linking.active || cards.drag?.moved }]} bind:this={board} onclick={boardClick}>
   <Edges
     links={arrows}
     {noodles}

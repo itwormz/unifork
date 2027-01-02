@@ -146,9 +146,9 @@
   {/if}
   <ul class="items">
     {#each items as it (it.id)}
-      {@const done = outcome.get(it.id)}
-      {@const title = planTitle(it, model)}
-      {@const object = objectId(it.id)}
+      {const done = $derived(outcome.get(it.id))}
+      {const title = $derived(planTitle(it, model))}
+      {const object = $derived(objectId(it.id))}
       <li>
         <div class="head">
           <span class="action">{actionText(it.action)}</span>

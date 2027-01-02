@@ -10,7 +10,7 @@
 </script>
 
 <footer>
-  <span class:warn={stale > 0}>{t("status.stale", { n: stale })}</span>
+  <span class={{ warn: stale > 0 }}>{t("status.stale", { n: stale })}</span>
   <span>{t("status.storage", { state: model.persistent ? t("status.volume") : t("status.noVolume") })}</span>
 </footer>
 

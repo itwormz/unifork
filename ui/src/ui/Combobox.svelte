@@ -132,7 +132,7 @@
     oninput={typed}
     onkeydown={keydown}
   />
-  <span class="arrow" class:open><Icon name="chevron" size={16} /></span>
+  <span class={["arrow", { open }]}><Icon name="chevron" size={16} /></span>
   {#if open && wrap}
     <Popover anchor={wrap} align="fill">
     <ul id={listId} role="listbox" bind:this={list}>
@@ -143,20 +143,19 @@
           data-index={i}
           role="option"
           aria-selected={o.value === value}
-          class:active={i === active}
-          class:first={i === pinned.length && i > 0}
+          class={{ active: i === active, first: i === pinned.length && i > 0 }}
           onmousedown={(e) => e.preventDefault()}
           onmousemove={() => (active = i)}
           onclick={() => choose(o)}
         >
           <span class="mark">{#if o.value === value}<Icon name="check" size={14} />{/if}</span>
-          <span class="label">{#if o.pinned}{o.label}{:else}{@const [a, b, c] = parts(o.label)}{a}<b>{b}</b>{c}{/if}</span>
+          <span class="label">{#if o.pinned}{o.label}{:else}{const [a, b, c] = $derived(parts(o.label))}{a}<b>{b}</b>{c}{/if}</span>
           {#if o.detail}<span class="detail">{o.detail}</span>{/if}
           {#if o.sub}<span class="sub">{o.sub}</span>{/if}
         </li>
       {/each}
       {#if shown.length === pinned.length && query.trim()}
-        <li class="empty" class:first={pinned.length > 0} role="presentation">{empty(query.trim())}</li>
+        <li class={["empty", { first: pinned.length > 0 }]} role="presentation">{empty(query.trim())}</li>
       {/if}
     </ul>
     </Popover>

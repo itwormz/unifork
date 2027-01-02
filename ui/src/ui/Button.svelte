@@ -29,7 +29,7 @@
 
 <!-- Busy keeps the label in place (hidden), so the width never changes. -->
 <button class={[variant, shrink && "shrink", extra]} {type} {title} aria-label={ariaLabel} aria-pressed={pressed} {disabled} aria-busy={busy} aria-disabled={busy || undefined} onclick={click}>
-  <span class="label" class:hidden={busy}>{@render children()}</span>
+  <span class={["label", { hidden: busy }]}>{@render children()}</span>
   {#if busy}<span class="spin" aria-hidden="true"></span>{/if}
 </button>
 

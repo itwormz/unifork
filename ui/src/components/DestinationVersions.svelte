@@ -160,8 +160,8 @@
   {:else}
     <ul class="versions" data-testid="versions">
       {#each versions as v (v.id)}
-        {@const detail = details[v.id]}
-        <li class:held={typeof v.status === "object"}>
+        {const detail = $derived(details[v.id])}
+        <li class={{ held: typeof v.status === "object" }}>
           <div class="row">
             <span class="open"><LinkButton tone="inherit" wide expanded={open === v.id} onclick={() => toggle(v)}>
               {stamp(v.created_at)} · {versionStatusText(v.status)} · {addresses(v.count)} ·
@@ -208,7 +208,7 @@
 </section>
 
 {#if asking}
-  {@const held = asking.status !== "Previous"}
+  {const held = $derived(asking.status !== "Previous")}
   <Confirm
     title={t(held ? "ver.acceptTitle" : "ver.rollbackTitle", { when: stamp(asking.created_at) })}
     lines={[t("ver.becomesCurrent", { n: asking.count, word: plural(asking.count, words.address) }), t("ver.rulesSync"), t("ver.draftNote")]}

@@ -141,7 +141,7 @@
       {#if status?.enabled && status.failed}<span class="error">{t("about.checkFailed")}</span>{/if}
     </p>
     {#if status?.latest && status.enabled}
-      {@const release = status.latest}
+      {const release = $derived(status.latest)}
       <div class="row">
         {#if status.available && !status.unavailable}
           <Button variant="primary" disabled={busy || installing} onclick={() => confirmVersion = release.version}>
@@ -220,7 +220,7 @@
 {/if}
 
 {#if confirmVersion}
-  {@const version = confirmVersion}
+  {const version = $derived(confirmVersion)}
   <Confirm
     title={t("about.confirmInstall", { version })}
     lines={[t("about.confirmRestart")]}

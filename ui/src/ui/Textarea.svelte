@@ -12,7 +12,7 @@
   let { value = $bindable(), id, rows = 4, disabled = false, spellcheck, invalid = false, oninput, onblur }: Props = $props();
 </script>
 
-<textarea {id} {rows} {disabled} {spellcheck} class:invalid aria-invalid={invalid || undefined} bind:value {oninput} {onblur}></textarea>
+<textarea {id} {rows} {disabled} {spellcheck} class={{ invalid }} aria-invalid={invalid || undefined} bind:value {oninput} {onblur}></textarea>
 
 <style>
   textarea {

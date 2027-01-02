@@ -39,7 +39,7 @@
       title={o.title}
       tabindex={o.value === value ? 0 : -1}
       {disabled}
-      class:on={o.value === value}
+      class={{ on: o.value === value }}
       onclick={() => {
         if (value === o.value) return;
         value = o.value;
