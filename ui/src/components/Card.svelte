@@ -28,7 +28,7 @@
 
 <!-- The card face and its route lines are sibling buttons: a button cannot hold another. -->
 <div
-  class={[`card ${card.tone}`, { draft: card.draft, selected, target, "target-ok": ok, ghost }]}
+  class={["card", card.tone, { draft: card.draft, selected, target, "target-ok": ok, ghost }]}
   data-key={ghost ? undefined : card.key}
   style:--stripe={card.color ?? undefined}
 >
